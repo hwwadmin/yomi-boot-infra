@@ -9,6 +9,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/hwwadmin/yomi-boot-infra/kafka"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
@@ -205,8 +206,8 @@ func (b *MockBroker) ConsumerManagerConfig() kafka.ConsumerManagerConfig {
 }
 
 // ConsumerConfig 返回指定主题与消费组的消费参数。
-func (b *MockBroker) ConsumerConfig(topics []string, groupID string) kafka.ConsumerConfig {
-	return kafka.ConsumerConfig{
+func (b *MockBroker) ConsumerConfig(topics []string, groupID string) kafkaapi.ConsumerConfig {
+	return kafkaapi.ConsumerConfig{
 		Topics:   append([]string(nil), topics...),
 		GroupID:  groupID,
 		MinBytes: 1,

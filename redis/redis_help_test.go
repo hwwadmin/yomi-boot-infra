@@ -180,25 +180,6 @@ func TestRedisHelper_CommandTimeout(t *testing.T) {
 	}
 }
 
-// TestRedisHelper_OpsRateLimit4Allow_MaxN 验证单次消耗 n 超上限报错、恰好等于上限正常放行
-func TestRedisHelper_OpsRateLimit4Allow_MaxN(t *testing.T) {
-	client, cleanup := redistest.NewClient(t)
-	defer cleanup()
-
-	helper := NewRedisHelper(client)
-	ctx := context.Background()
-	key := "yomi:test:rl:maxn"
-
-	if _, err := helper.OpsRateLimit4Allow(ctx, key, 100, MaxRateLimitN+1, time.Minute); err == nil {
-		t.Fatal("n 超过单次上限应返回错误")
-	}
-
-	allowed, err := helper.OpsRateLimit4Allow(ctx, key, MaxRateLimitN*2, MaxRateLimitN, time.Minute)
-	if err != nil || !allowed {
-		t.Fatalf("n 恰好等于上限应放行，实际 %v,%v", allowed, err)
-	}
-}
-
 // startHangingRedisServer 启动只接受连接、不应答任何指令的 TCP 服务，用于验证指令超时
 func startHangingRedisServer(t *testing.T) (addr string, stop func()) {
 	t.Helper()
@@ -405,68 +386,10 @@ func TestRedisHelper_WithCommandTimeoutKeepsDefault(t *testing.T) {
 	}
 }
 
-// TestRedisHelper_OpsRateLimit4Allow_Guards 验证限流入参守卫分支
-func TestRedisHelper_OpsRateLimit4Allow_Guards(t *testing.T) {
-	client, cleanup := redistest.NewClient(t)
-	defer cleanup()
-
-	helper := NewRedisHelper(client)
-	ctx := context.Background()
-
-	cases := []struct {
-		name   string
-		key    string
-		limit  int64
-		n      int64
-		window time.Duration
-	}{
-		{name: "key 为空", key: "  ", limit: 10, n: 1, window: time.Minute},
-		{name: "limit 非正", key: "k", limit: 0, n: 1, window: time.Minute},
-		{name: "n 非正", key: "k", limit: 10, n: 0, window: time.Minute},
-		{name: "window 非正", key: "k", limit: 10, n: 1, window: 0},
-		{name: "window 毫秒后为 0", key: "k", limit: 10, n: 1, window: 500 * time.Microsecond},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := helper.OpsRateLimit4Allow(ctx, tc.key, tc.limit, tc.n, tc.window); err == nil {
-				t.Fatalf("%s 应返回错误", tc.name)
-			}
-		})
-	}
-
-	// n > limit 直接拒绝且不报错
-	allowed, err := helper.OpsRateLimit4Allow(ctx, "yomi:test:rl:guard", 2, 3, time.Minute)
-	if err != nil || allowed {
-		t.Fatalf("n>limit 期望 false,nil，实际 %v,%v", allowed, err)
-	}
-}
-
-// TestRedisHelper_OpsRateLimit4Allow_Exhausted 验证窗口内配额耗尽后拒绝放行
-func TestRedisHelper_OpsRateLimit4Allow_Exhausted(t *testing.T) {
-	client, cleanup := redistest.NewClient(t)
-	defer cleanup()
-
-	helper := NewRedisHelper(client)
-	ctx := context.Background()
-	key := "yomi:test:rl:exhausted"
-
-	for i := 0; i < 3; i++ {
-		allowed, err := helper.OpsRateLimit4Allow(ctx, key, 3, 1, time.Minute)
-		if err != nil || !allowed {
-			t.Fatalf("第 %d 次消耗应放行，实际 %v,%v", i+1, allowed, err)
-		}
-	}
-	allowed, err := helper.OpsRateLimit4Allow(ctx, key, 3, 1, time.Minute)
-	if err != nil || allowed {
-		t.Fatalf("配额耗尽应返回 false,nil，实际 %v,%v", allowed, err)
-	}
-}
-
-// TestRedisHelper_OpsRateLimit4Allow_NilHelper 验证未初始化助手返回错误
-func TestRedisHelper_OpsRateLimit4Allow_NilHelper(t *testing.T) {
-	var helper *RedisHelper
-	if _, err := helper.OpsRateLimit4Allow(context.Background(), "k", 10, 1, time.Minute); err == nil {
-		t.Fatal("未初始化助手应返回错误")
+func TestRunScriptNilHelper(t *testing.T) {
+	var h *RedisHelper
+	if _, err := h.RunScript(t.Context(), "return 1", nil); err == nil {
+		t.Fatal("未初始化的客户端不能执行脚本")
 	}
 }
 
@@ -527,8 +450,8 @@ func TestRedisHelper_ErrorPathsOnClosedServer(t *testing.T) {
 	if _, err := helper.OpsScript4Eval(ctx, "return 1", nil); err == nil {
 		t.Fatal("OpsScript4Eval 期望错误")
 	}
-	if _, err := helper.OpsRateLimit4Allow(ctx, "k", 10, 1, time.Minute); err == nil {
-		t.Fatal("OpsRateLimit4Allow 期望错误")
+	if _, err := helper.RunScript(ctx, "return 1", nil); err == nil {
+		t.Fatal("RunScript 期望错误")
 	}
 }
 
@@ -590,13 +513,11 @@ func TestRedisHelper_FixedScriptsUseEvalSha(t *testing.T) {
 	if err := helper.OpsHash4Set(ctx, "yomi:test:sha:hash", map[string]any{"f": "v2"}, time.Minute); err != nil {
 		t.Fatalf("第二次 Hash 写入失败: %v", err)
 	}
-	allowed, err := helper.OpsRateLimit4Allow(ctx, "yomi:test:sha:rl", 10, 1, time.Minute)
-	if err != nil || !allowed {
-		t.Fatalf("第一次限流应放行，实际 %v,%v", allowed, err)
-	}
-	allowed, err = helper.OpsRateLimit4Allow(ctx, "yomi:test:sha:rl", 10, 1, time.Minute)
-	if err != nil || !allowed {
-		t.Fatalf("第二次限流应放行，实际 %v,%v", allowed, err)
+	for range 2 {
+		result, err := helper.RunScript(ctx, "return ARGV[1]", nil, "cached")
+		if err != nil || result != "cached" {
+			t.Fatalf("脚本执行失败: %v,%v", result, err)
+		}
 	}
 
 	evalCount, evalShaCount := 0, 0

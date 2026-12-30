@@ -6,8 +6,14 @@ TEST_PARALLEL ?= 2
 MODULE_DIRS := $(dir $(wildcard */go.mod internal/*/go.mod))
 PACKAGES := $(addprefix ./,$(addsuffix ...,$(MODULE_DIRS)))
 
-.PHONY: check test vet lint fmt
-check: vet test
+.PHONY: check test vet lint fmt check-modules check-release
+check: check-modules vet test
+
+check-modules:
+	$(GO) run ./examples/cmd/checkmodules $(MODULE_DIRS)
+
+check-release:
+	$(GO) run ./examples/cmd/checkmodules -release $(MODULE_DIRS)
 
 test:
 	$(GO) test -p $(TEST_PARALLEL) $(PACKAGES)

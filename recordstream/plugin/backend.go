@@ -12,31 +12,31 @@ import (
 	records "github.com/hwwadmin/yomi-boot-infra/httprecord/contract"
 	httprecordplugin "github.com/hwwadmin/yomi-boot-infra/httprecord/plugin"
 	"github.com/hwwadmin/yomi-boot-infra/recordstream"
-	"github.com/hwwadmin/yomi-boot-infra/redisstream"
 	stream "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
 func Backend() httprecordplugin.Backend {
-	return httprecordplugin.Backend{Provider: httprecord.ProviderRedisStream, Publisher: publisher, Consumer: consumer}
+	return httprecordplugin.Backend{Provider: "redis_stream", Publisher: httprecordplugin.WithOptions(publisher), Consumer: httprecordplugin.WithOptions(consumer)}
 }
 
-func publisher(cfg httprecord.Config) (plugin.Spec, error) {
-	return plugin.Value(records.Service, []plugin.Port{stream.Publish.Port()}, func(_ context.Context, s plugin.Scope) (accesslog.Service, error) {
-		return recordstream.NewRedisStreamHttpRecordService(plugin.MustGet(s, stream.Publish), cfg.StreamOrDefault()), nil
+func publisher(_ httprecord.ConsumerConfig, opts options) (plugin.Spec, error) {
+	return plugin.Value(records.Service, []capability.Port{stream.Publish.Port()}, func(_ context.Context, s plugin.Scope) (accesslog.Service, error) {
+		return recordstream.NewRedisStreamHttpRecordService(plugin.MustGet(s, stream.Publish), opts.destination()), nil
 	}, nil), nil
 }
 
-func consumer(cfg httprecord.Config) (plugin.Spec, error) {
-	start, err := httprecord.StreamStart(cfg.Consumer.StreamStart)
+func consumer(cfg httprecord.ConsumerConfig, opts options) (plugin.Spec, error) {
+	start, err := recordstream.StreamStart(opts.StreamStart)
 	if err != nil {
 		return plugin.Spec{}, err
 	}
-	return httprecordplugin.Subscriber(stream.Consumers, cfg.Consumer, func(sub redisstream.Subscriptions, s httprecordplugin.Subscription) plugin.StartFunc {
+	return httprecordplugin.Subscriber(stream.Consumers, cfg, func(sub stream.Subscriptions, s httprecordplugin.Subscription) plugin.StartFunc {
 		name := redisConsumerName(s.AppName)
 		return func(ctx context.Context, g plugin.Tasks) error {
-			return sub.Subscribe(ctx, g, recordstream.RedisStreamConsumerID, redisstream.GroupConfig{
-				Stream: cfg.StreamOrDefault(), Group: s.Group, Consumer: name, Start: start,
+			return sub.Subscribe(ctx, g, recordstream.RedisStreamConsumerID, stream.GroupConfig{
+				Stream: opts.destination(), Group: s.Group, Consumer: name, Start: start,
 			}, recordstream.RedisStreamHandler(s.Handler))
 		}
 	}), nil
@@ -53,4 +53,16 @@ func redisConsumerName(appName string) string {
 		host = "unknown"
 	}
 	return fmt.Sprintf("%s-%s-%d", name, host, os.Getpid())
+}
+
+type options struct {
+	Stream      string `mapstructure:"stream"`
+	StreamStart string `mapstructure:"stream_start"`
+}
+
+func (o options) destination() string {
+	if name := strings.TrimSpace(o.Stream); name != "" {
+		return name
+	}
+	return "yomi.http.record"
 }

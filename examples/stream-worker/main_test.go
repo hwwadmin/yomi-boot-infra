@@ -9,7 +9,7 @@ import (
 
 	redisv9 "github.com/redis/go-redis/v9"
 
-	"github.com/hwwadmin/yomi-boot-infra/redisstream"
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 )
 
@@ -25,10 +25,10 @@ func TestStreamWorkerAcknowledgesBeforeClose(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	var processed []string
-	r, err := build(ctx, "config.yml", func(_ context.Context, entry redisstream.Entry) redisstream.HandleResult {
+	r, err := build(ctx, "config.yml", func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
 		processed = append(processed, entry.ID)
 		cancel()
-		return redisstream.HandleAck
+		return streamapi.HandleAck
 	})
 	if err != nil {
 		t.Fatal(err)

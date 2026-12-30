@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	storage "github.com/hwwadmin/yomi-boot-infra/oss/contract"
 )
 
 // readerOnly 去掉底层的 Seek，用来模拟只能往前读的流。
@@ -50,13 +52,13 @@ const (
 )
 
 // runStorageLifecycle 依次验证上传、下载、元数据、存在性、删除、固定 URL 与预签名
-func runStorageLifecycle(t *testing.T, store Storage, missingBaseStore Storage, presignMarker string) {
+func runStorageLifecycle(t *testing.T, store storage.Storage, missingBaseStore storage.Storage, presignMarker string) {
 	t.Helper()
 	ctx := context.Background()
 	const bucket, key, content = "bucket", "dir/file.txt", "hello-oss"
 
 	// 上传：返回逻辑 URI，Content-Type 选项生效（由 fake 存储并在下载时回读验证）
-	uri, err := store.PutObject(ctx, bucket, "/"+key, strings.NewReader(content), int64(len(content)), WithContentType("text/plain"))
+	uri, err := store.PutObject(ctx, bucket, "/"+key, strings.NewReader(content), int64(len(content)), storage.WithContentType("text/plain"))
 	if err != nil {
 		t.Fatalf("上传对象失败: %v", err)
 	}
@@ -127,7 +129,7 @@ func runStorageLifecycle(t *testing.T, store Storage, missingBaseStore Storage, 
 	}
 	if _, err := store.StatObject(ctx, bucket+"/missing.txt"); err == nil {
 		t.Fatal("查询不存在对象应返回错误")
-	} else if err.Error() != ErrNotFound.Error() && !strings.Contains(err.Error(), "对象不存在") {
+	} else if err.Error() != storage.ErrNotFound.Error() && !strings.Contains(err.Error(), "对象不存在") {
 		t.Fatalf("不存在对象应映射 ErrNotFound，实际 %v", err)
 	}
 
@@ -193,7 +195,7 @@ func runStorageLifecycle(t *testing.T, store Storage, missingBaseStore Storage, 
 }
 
 // runStorageErrorInjection 验证服务端故障时错误透传（非 404 不吞错）
-func runStorageErrorInjection(t *testing.T, store Storage, fake *fakeS3) {
+func runStorageErrorInjection(t *testing.T, store storage.Storage, fake *fakeS3) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -213,7 +215,7 @@ func TestHTTPPutObjectReadsBodyOnce(t *testing.T) {
 	payload := []byte("abcdefghijklmnopqrstuvwxyz")
 	cases := []struct {
 		name  string
-		store func(t *testing.T, endpoint string) Storage
+		store func(t *testing.T, endpoint string) storage.Storage
 	}{
 		{name: "rustfs", store: newTestRustFSStorage},
 		{name: "s3", store: newTestS3Storage},
@@ -255,7 +257,7 @@ func TestAliStorageLifecycle(t *testing.T) {
 }
 
 // newRustFSStorageWithoutBaseURL 构造未配置 PublicBaseURL 的 RustFS 存储
-func newRustFSStorageWithoutBaseURL(t *testing.T, endpoint string) Storage {
+func newRustFSStorageWithoutBaseURL(t *testing.T, endpoint string) storage.Storage {
 	t.Helper()
 	store, err := New(Config{
 		Provider: ProviderRustFS,
@@ -272,7 +274,7 @@ func newRustFSStorageWithoutBaseURL(t *testing.T, endpoint string) Storage {
 }
 
 // newS3StorageWithoutBaseURL 构造未配置 PublicBaseURL 的 S3 存储
-func newS3StorageWithoutBaseURL(t *testing.T, endpoint string) Storage {
+func newS3StorageWithoutBaseURL(t *testing.T, endpoint string) storage.Storage {
 	t.Helper()
 	store, err := New(Config{
 		Provider: ProviderS3,
@@ -291,7 +293,7 @@ func newS3StorageWithoutBaseURL(t *testing.T, endpoint string) Storage {
 }
 
 // newAliStorageWithoutBaseURL 构造未配置 PublicBaseURL 的 AliOSS 存储
-func newAliStorageWithoutBaseURL(t *testing.T, endpoint string) Storage {
+func newAliStorageWithoutBaseURL(t *testing.T, endpoint string) storage.Storage {
 	t.Helper()
 	store, err := New(Config{
 		Provider: ProviderAliOSS,

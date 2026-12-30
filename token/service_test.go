@@ -10,18 +10,31 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	redisv9 "github.com/redis/go-redis/v9"
+
+	"github.com/hwwadmin/yomi-boot-infra/crypto/hash"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
+	tokenapi "github.com/hwwadmin/yomi-boot-infra/token/contract"
+	redisstore "github.com/hwwadmin/yomi-boot-infra/token/redisstore"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
+
+// newTestRedisStore 创建基于临时 Redis 的 RedisStore 与底层客户端
+func newTestRedisStore(t *testing.T) (*redisstore.RedisStore, *redisv9.Client, func()) {
+	t.Helper()
+
+	client, cleanup := redistest.NewClient(t)
+	return redisstore.NewRedisStore(yomiredis.NewRedisHelper(client)), client, cleanup
+}
 
 // newTestService 创建带临时 Redis 的令牌服务，allowMultiLogin 控制是否允许多端并发登录
 func newTestService(t *testing.T, allowMultiLogin bool) (*Service, func()) {
 	t.Helper()
 
 	store, client, cleanup := newTestRedisStore(t)
-	lockFactory, err := distlock.NewFactory(client)
+	lockFactory, err := redislock.NewFactory(client)
 	if err != nil {
 		cleanup()
 		t.Fatalf("NewFactory 失败: %v", err)
@@ -42,7 +55,7 @@ func TestService_ValidateExpireAt(t *testing.T) {
 
 	ctx := context.Background()
 	plainToken := "expired-token"
-	session := &TokenSession{
+	session := &tokenapi.TokenSession{
 		UserID:   3003,
 		IssuedAt: time.Now().Add(-2 * time.Hour),
 		ExpireAt: time.Now().Add(-time.Hour),
@@ -53,7 +66,7 @@ func TestService_ValidateExpireAt(t *testing.T) {
 	}
 
 	_, err := service.Validate(ctx, plainToken)
-	if !errs.Is(err, ErrTokenInvalid) {
+	if !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("期望 ErrTokenInvalid，实际 %v", err)
 	}
 }
@@ -66,7 +79,7 @@ func TestService_IssueRevokesPreviousWhenSingleLogin(t *testing.T) {
 	ctx := context.Background()
 	userID := int64(4004)
 
-	firstToken, err := service.Issue(ctx, &TokenSession{UserID: userID})
+	firstToken, err := service.Issue(ctx, &tokenapi.TokenSession{UserID: userID})
 	if err != nil {
 		t.Fatalf("首次 Issue 失败: %v", err)
 	}
@@ -74,7 +87,7 @@ func TestService_IssueRevokesPreviousWhenSingleLogin(t *testing.T) {
 		t.Fatalf("首次令牌应有效: %v", err)
 	}
 
-	secondToken, err := service.Issue(ctx, &TokenSession{UserID: userID})
+	secondToken, err := service.Issue(ctx, &tokenapi.TokenSession{UserID: userID})
 	if err != nil {
 		t.Fatalf("二次 Issue 失败: %v", err)
 	}
@@ -82,7 +95,7 @@ func TestService_IssueRevokesPreviousWhenSingleLogin(t *testing.T) {
 		t.Fatalf("二次签发应生成不同令牌")
 	}
 
-	if _, err := service.Validate(ctx, firstToken); !errs.Is(err, ErrTokenInvalid) {
+	if _, err := service.Validate(ctx, firstToken); !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("单点登录下旧令牌应失效: %v", err)
 	}
 	if _, err := service.Validate(ctx, secondToken); err != nil {
@@ -107,7 +120,7 @@ func TestService_IssueSingleLoginConcurrent(t *testing.T) {
 	for i := 0; i < goroutines; i++ {
 		go func(idx int) {
 			defer wg.Done()
-			tokens[idx], errs[idx] = service.Issue(ctx, &TokenSession{UserID: userID})
+			tokens[idx], errs[idx] = service.Issue(ctx, &tokenapi.TokenSession{UserID: userID})
 		}(i)
 	}
 	wg.Wait()
@@ -138,7 +151,7 @@ func TestService_ValidateZeroExpireAt(t *testing.T) {
 
 	ctx := context.Background()
 	plainToken := "zero-expire-token"
-	session := &TokenSession{
+	session := &tokenapi.TokenSession{
 		UserID:   6006,
 		IssuedAt: time.Now(),
 	}
@@ -148,7 +161,7 @@ func TestService_ValidateZeroExpireAt(t *testing.T) {
 	}
 
 	_, err := service.Validate(ctx, plainToken)
-	if !errs.Is(err, ErrTokenInvalid) {
+	if !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("期望 ErrTokenInvalid，实际 %v", err)
 	}
 }
@@ -161,7 +174,7 @@ func TestService_RevokeByTokenHash(t *testing.T) {
 	ctx := context.Background()
 	userID := int64(7007)
 
-	plainToken, err := service.Issue(ctx, &TokenSession{UserID: userID})
+	plainToken, err := service.Issue(ctx, &tokenapi.TokenSession{UserID: userID})
 	if err != nil {
 		t.Fatalf("Issue 失败: %v", err)
 	}
@@ -180,7 +193,7 @@ func TestService_RevokeByTokenHash(t *testing.T) {
 	if err := service.RevokeByTokenHash(ctx, tokens[0].TokenHash); err != nil {
 		t.Fatalf("RevokeByTokenHash 失败: %v", err)
 	}
-	if _, err := service.Validate(ctx, plainToken); !errs.Is(err, ErrTokenInvalid) {
+	if _, err := service.Validate(ctx, plainToken); !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("按存储哈希撤销后原令牌应失效: %v", err)
 	}
 }
@@ -190,7 +203,7 @@ func TestService_RevokeByTokenHashEmpty(t *testing.T) {
 	service, cleanup := newTestService(t, true)
 	defer cleanup()
 
-	if err := service.RevokeByTokenHash(context.Background(), "  "); !errs.Is(err, ErrTokenInvalid) {
+	if err := service.RevokeByTokenHash(context.Background(), "  "); !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("空存储哈希应返回 ErrTokenInvalid，实际 %v", err)
 	}
 }
@@ -200,7 +213,7 @@ func TestNewServiceFailFast(t *testing.T) {
 	store, client, cleanup := newTestRedisStore(t)
 	defer cleanup()
 
-	lockFactory, err := distlock.NewFactory(client)
+	lockFactory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory 失败: %v", err)
 	}
@@ -237,7 +250,7 @@ func TestNewServiceFailFast(t *testing.T) {
 
 // scriptFailRedis 在替换脚本上返回错误，其余命令交给真实 Redis
 type scriptFailRedis struct {
-	yomiredis.RedisService
+	redisstore.RedisCommands
 	failReplace bool
 }
 
@@ -246,7 +259,7 @@ func (r *scriptFailRedis) OpsScript4Eval(ctx context.Context, script string, key
 	if r.failReplace && strings.Contains(script, "luaReplaceUserTokenSession") {
 		return nil, errs.New("脚本执行失败")
 	}
-	return r.RedisService.OpsScript4Eval(ctx, script, keys, args...)
+	return r.RedisCommands.OpsScript4Eval(ctx, script, keys, args...)
 }
 
 // TestService_IssueReplaceFailureKeepsPreviousToken 验证单点登录替换提交失败时，旧令牌仍然有效
@@ -254,9 +267,9 @@ func TestService_IssueReplaceFailureKeepsPreviousToken(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	gate := &scriptFailRedis{RedisService: yomiredis.NewRedisHelper(client)}
-	store := NewRedisStore(gate)
-	lockFactory, err := distlock.NewFactory(client)
+	gate := &scriptFailRedis{RedisCommands: yomiredis.NewRedisHelper(client)}
+	store := redisstore.NewRedisStore(gate)
+	lockFactory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory 失败: %v", err)
 	}
@@ -268,13 +281,13 @@ func TestService_IssueReplaceFailureKeepsPreviousToken(t *testing.T) {
 
 	ctx := context.Background()
 	userID := int64(9009)
-	firstToken, err := service.Issue(ctx, &TokenSession{UserID: userID})
+	firstToken, err := service.Issue(ctx, &tokenapi.TokenSession{UserID: userID})
 	if err != nil {
 		t.Fatalf("首次 Issue 失败: %v", err)
 	}
 
 	gate.failReplace = true
-	if _, err := service.Issue(ctx, &TokenSession{UserID: userID}); err == nil {
+	if _, err := service.Issue(ctx, &tokenapi.TokenSession{UserID: userID}); err == nil {
 		t.Fatal("替换提交失败应返回错误")
 	}
 	if _, err := service.Validate(ctx, firstToken); err != nil {
@@ -285,7 +298,7 @@ func TestService_IssueReplaceFailureKeepsPreviousToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListByUserID 失败: %v", err)
 	}
-	if len(tokens) != 1 || tokens[0].TokenHash != store.hashToken(firstToken) {
+	if len(tokens) != 1 || tokens[0].TokenHash != hash.SHA256Hex([]byte(firstToken)) {
 		t.Fatalf("替换失败后应仍只有旧令牌，实际 %+v", tokens)
 	}
 }
@@ -297,5 +310,5 @@ func TestNewRedisStoreNilFailFast(t *testing.T) {
 			t.Fatal("redisService 为 nil 应在构造期 panic")
 		}
 	}()
-	NewRedisStore(nil)
+	redisstore.NewRedisStore(nil)
 }

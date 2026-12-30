@@ -15,24 +15,25 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/recordwire"
 	yomikafka "github.com/hwwadmin/yomi-boot-infra/kafka"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot-infra/kafka/kafkatest"
 )
 
 // recordingKafkaPublisher 记录 PublishAsync 调用的发布器桩
 type recordingKafkaPublisher struct {
 	mu      sync.Mutex
-	reqs    []yomikafka.PublishRequest
+	reqs    []kafkaapi.PublishRequest
 	err     error
 	panicOn bool
 }
 
 // Publish 空实现
-func (p *recordingKafkaPublisher) Publish(context.Context, yomikafka.PublishRequest) error {
+func (p *recordingKafkaPublisher) Publish(context.Context, kafkaapi.PublishRequest) error {
 	return nil
 }
 
 // PublishBatch 空实现
-func (p *recordingKafkaPublisher) PublishBatch(context.Context, []yomikafka.PublishRequest) error {
+func (p *recordingKafkaPublisher) PublishBatch(context.Context, []kafkaapi.PublishRequest) error {
 	return nil
 }
 
@@ -42,7 +43,7 @@ func (p *recordingKafkaPublisher) PublishJSON(context.Context, string, string, a
 }
 
 // PublishAsync 记录请求，按配置返回错误或 panic
-func (p *recordingKafkaPublisher) PublishAsync(_ context.Context, req yomikafka.PublishRequest) error {
+func (p *recordingKafkaPublisher) PublishAsync(_ context.Context, req kafkaapi.PublishRequest) error {
 	if p.panicOn {
 		panic("kafka boom")
 	}
@@ -53,7 +54,7 @@ func (p *recordingKafkaPublisher) PublishAsync(_ context.Context, req yomikafka.
 }
 
 // PublishBatchAsync 空实现
-func (p *recordingKafkaPublisher) PublishBatchAsync(context.Context, []yomikafka.PublishRequest) error {
+func (p *recordingKafkaPublisher) PublishBatchAsync(context.Context, []kafkaapi.PublishRequest) error {
 	return nil
 }
 
@@ -66,10 +67,10 @@ func (p *recordingKafkaPublisher) PublishJSONAsync(context.Context, string, stri
 func (p *recordingKafkaPublisher) Close() error { return nil }
 
 // snapshot 返回已记录请求的副本
-func (p *recordingKafkaPublisher) snapshot() []yomikafka.PublishRequest {
+func (p *recordingKafkaPublisher) snapshot() []kafkaapi.PublishRequest {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return append([]yomikafka.PublishRequest(nil), p.reqs...)
+	return append([]kafkaapi.PublishRequest(nil), p.reqs...)
 }
 
 // TestNewKafkaHttpRecordServicePanics 验证必填依赖缺失时 Fail Fast
@@ -202,11 +203,11 @@ func TestKafkaRecordConsumerMaxRetries(t *testing.T) {
 // stubConsumerManager 记录 Start 调用的消费者管理器桩
 type stubConsumerManager struct {
 	started int
-	cfg     yomikafka.ConsumerConfig
+	cfg     kafkaapi.ConsumerConfig
 }
 
 // Start 记录调用与消费配置并返回 nil
-func (m *stubConsumerManager) Start(_ context.Context, _ string, cfg yomikafka.ConsumerConfig, _ yomikafka.ConsumeHandler) error {
+func (m *stubConsumerManager) Start(_ context.Context, _ string, cfg kafkaapi.ConsumerConfig, _ kafkaapi.ConsumeHandler) error {
 	m.started++
 	m.cfg = cfg
 	return nil
@@ -286,10 +287,10 @@ func TestMustStartKafkaRecordConsumerPanics(t *testing.T) {
 type blockingKafkaPublisher struct{}
 
 // Publish 空实现
-func (blockingKafkaPublisher) Publish(context.Context, yomikafka.PublishRequest) error { return nil }
+func (blockingKafkaPublisher) Publish(context.Context, kafkaapi.PublishRequest) error { return nil }
 
 // PublishBatch 空实现
-func (blockingKafkaPublisher) PublishBatch(context.Context, []yomikafka.PublishRequest) error {
+func (blockingKafkaPublisher) PublishBatch(context.Context, []kafkaapi.PublishRequest) error {
 	return nil
 }
 
@@ -299,13 +300,13 @@ func (blockingKafkaPublisher) PublishJSON(context.Context, string, string, any) 
 }
 
 // PublishAsync 阻塞到投递上下文结束
-func (blockingKafkaPublisher) PublishAsync(ctx context.Context, _ yomikafka.PublishRequest) error {
+func (blockingKafkaPublisher) PublishAsync(ctx context.Context, _ kafkaapi.PublishRequest) error {
 	<-ctx.Done()
 	return ctx.Err()
 }
 
 // PublishBatchAsync 空实现
-func (blockingKafkaPublisher) PublishBatchAsync(context.Context, []yomikafka.PublishRequest) error {
+func (blockingKafkaPublisher) PublishBatchAsync(context.Context, []kafkaapi.PublishRequest) error {
 	return nil
 }
 

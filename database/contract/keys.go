@@ -5,7 +5,7 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/database/dialect"
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/capability"
 )
 
 // Source 只暴露查询事务所需的根和方言，连接池生命周期归提供者。
@@ -15,6 +15,6 @@ type Source struct {
 }
 
 var (
-	Primary = plugin.Define[Source]("db.primary")
-	Tx      = plugin.Define[tx.Executor]("tx.primary")
+	Primary = capability.Define[Source]("db.primary")
+	Tx      = capability.Define[tx.Executor]("tx.primary")
 )

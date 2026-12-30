@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hwwadmin/yomi-boot-infra/internal/publishqueue"
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/worker"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
@@ -72,7 +73,7 @@ func (p *asyncPublisher) AddBytesAsync(ctx context.Context, stream string, paylo
 	if payload == nil {
 		return errs.New("redisstream: payload 不能为 nil")
 	}
-	return p.AddAsync(ctx, stream, map[string]string{PayloadField: string(payload)})
+	return p.AddAsync(ctx, stream, map[string]string{streamapi.PayloadField: string(payload)})
 }
 
 // AddJSONAsync 序列化 JSON 后异步入队发布；入队失败直接返回错误

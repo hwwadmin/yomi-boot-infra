@@ -38,7 +38,7 @@ func TestStandaloneSchedulerWaitsForPoller(t *testing.T) {
 		runtime := cfg.Runtime{ServiceName: "orders", InboxEnabled: true, InboxCleanup: cfg.CleanupRuntime{
 			Enabled: true, Frequency: time.Hour, Retention: 24 * time.Hour, BatchSize: 100, MaxBatches: 2,
 		}}
-		s := &Scheduler{cfg: runtime, lockFactory: l, skipInboxReplay: true, retentionCleaner: NewRetentionCleaner(runtime, nil, &repo.InboxRepo{})}
+		s := &Scheduler{cfg: runtime, lockFactory: l, retentionCleaner: NewRetentionCleaner(runtime, nil, &repo.InboxRepo{})}
 		if err := s.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +77,7 @@ func TestStandaloneJoinsLoopFailures(t *testing.T) {
 }
 
 func TestEmptySchedulerCannotStart(t *testing.T) {
-	s := &Scheduler{cfg: cfg.Runtime{InboxEnabled: true}, skipInboxReplay: true, lockFactory: stubDistLockFactory{}}
+	s := &Scheduler{cfg: cfg.Runtime{InboxEnabled: true}, lockFactory: stubDistLockFactory{}}
 	if err := s.Start(t.Context()); !errors.Is(err, ErrNoTasks) {
 		t.Fatal(err)
 	}

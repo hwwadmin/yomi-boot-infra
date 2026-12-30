@@ -10,40 +10,6 @@ import (
 func intPtr(v int) *int    { return &v }
 func boolPtr(v bool) *bool { return &v }
 
-// TestConfigProviderOrDefault 验证提供商默认值与规范化
-func TestConfigProviderOrDefault(t *testing.T) {
-	cases := []struct {
-		provider string
-		want     string
-	}{
-		{provider: "", want: ProviderMemory},
-		{provider: "  ", want: ProviderMemory},
-		{provider: "Kafka", want: "kafka"},
-		{provider: " redis_stream ", want: "redis_stream"},
-	}
-	for _, tc := range cases {
-		if got := (Config{Provider: tc.provider}).ProviderOrDefault(); got != tc.want {
-			t.Fatalf("Provider=%q 期望 %q，实际 %q", tc.provider, tc.want, got)
-		}
-	}
-}
-
-// TestConfigTopicStreamDefaults 验证主题与 Stream 默认值
-func TestConfigTopicStreamDefaults(t *testing.T) {
-	if got := (Config{}).KafkaTopicOrDefault(); got != "yomi.http.record" {
-		t.Fatalf("KafkaTopic 默认不符: %q", got)
-	}
-	if got := (Config{KafkaTopic: " custom "}).KafkaTopicOrDefault(); got != "custom" {
-		t.Fatalf("KafkaTopic 裁剪不符: %q", got)
-	}
-	if got := (Config{}).StreamOrDefault(); got != "yomi.http.record" {
-		t.Fatalf("Stream 默认不符: %q", got)
-	}
-	if got := (Config{Stream: "s1"}).StreamOrDefault(); got != "s1" {
-		t.Fatalf("Stream 覆盖不符: %q", got)
-	}
-}
-
 // TestConsumerAndMemoryDefaults 验证消费者与内存队列默认值
 func TestConsumerAndMemoryDefaults(t *testing.T) {
 	if (ConsumerConfig{}).EnabledOrDefault() {
@@ -84,7 +50,7 @@ func TestResolveBodySizeLimit(t *testing.T) {
 
 // TestConfigValidateBranches 验证配置校验的各错误分支
 func TestConfigValidateBranches(t *testing.T) {
-	valid := Config{Provider: ProviderKafka}
+	valid := Config{}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("合法配置不应报错: %v", err)
 	}

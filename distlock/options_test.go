@@ -1,7 +1,6 @@
 package distlock
 
 import (
-	"context"
 	"testing"
 	"time"
 )
@@ -44,7 +43,7 @@ func TestApplyLockOptions_AcquireRetryDelay(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := applyLockOptions(tt.base, tt.opts)
+			got := ResolveLockOptions(tt.base, tt.opts)
 			if got.AcquireRetryDelay != tt.want {
 				t.Fatalf("AcquireRetryDelay = %v, want %v", got.AcquireRetryDelay, tt.want)
 			}
@@ -56,7 +55,7 @@ func TestApplyLockOptions_AcquireRetryDelay(t *testing.T) {
 func TestApplyLockOptions_NonPositiveFallbacks(t *testing.T) {
 	t.Parallel()
 
-	got := applyLockOptions(LockOptions{
+	got := ResolveLockOptions(LockOptions{
 		TTL:                  0,
 		AcquireTries:         0,
 		MaxHoldDuration:      -time.Second,
@@ -78,7 +77,7 @@ func TestApplyLockOptions_NonPositiveFallbacks(t *testing.T) {
 func TestApplyServiceOptions_PartialDefaultLockOptions(t *testing.T) {
 	t.Parallel()
 
-	factory := applyServiceOptions([]ServiceOption{
+	factory := ResolveServiceOptions([]ServiceOption{
 		WithDefaultLockOptions(WithTTL(45 * time.Second)),
 	})
 
@@ -94,7 +93,7 @@ func TestApplyServiceOptions_PartialDefaultLockOptions(t *testing.T) {
 func TestApplyServiceOptions_DefaultLockOptionsAcquireRetryDelay(t *testing.T) {
 	t.Parallel()
 
-	factory := applyServiceOptions([]ServiceOption{
+	factory := ResolveServiceOptions([]ServiceOption{
 		WithDefaultLockOptions(
 			WithTTL(10*time.Second),
 			WithAcquireRetryDelay(50*time.Millisecond),
@@ -117,34 +116,13 @@ func TestApplyServiceOptions_DefaultLockOptionsAcquireRetryDelay(t *testing.T) {
 func TestApplyServiceOptions_DefaultLockOptionsExplicitZeroRetryDelay(t *testing.T) {
 	t.Parallel()
 
-	factory := applyServiceOptions([]ServiceOption{
+	factory := ResolveServiceOptions([]ServiceOption{
 		WithDefaultLockOptions(WithAcquireRetryDelay(0)),
 	})
 
 	if factory.Default.AcquireRetryDelay != 0 {
 		t.Fatalf("AcquireRetryDelay = %v, want 0", factory.Default.AcquireRetryDelay)
 	}
-}
-
-// TestWaitRetry 验证 waitRetry 在零间隔与 ctx 取消时的行为
-func TestWaitRetry(t *testing.T) {
-	t.Parallel()
-
-	t.Run("零间隔立即继续", func(t *testing.T) {
-		t.Parallel()
-		if !waitRetry(context.Background(), 0) {
-			t.Fatal("零间隔且 ctx 有效时期望 true")
-		}
-	})
-
-	t.Run("零间隔且 ctx 已取消", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		if waitRetry(ctx, 0) {
-			t.Fatal("零间隔且 ctx 已取消时期望 false")
-		}
-	})
 }
 
 func TestNormalizeWatchdogInterval_Edges(t *testing.T) {

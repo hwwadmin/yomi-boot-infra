@@ -11,28 +11,13 @@ import (
 
 	redisv9 "github.com/redis/go-redis/v9"
 
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
-// Sender 只授予 Redis Stream 消息发送权限。
-type Sender interface {
-	// Add 向指定 stream 追加一条消息（字段 map）
-	Add(ctx context.Context, stream string, values map[string]string) (id string, err error)
-	// AddBytes 将 payload 写入默认字段后追加
-	AddBytes(ctx context.Context, stream string, payload []byte) (id string, err error)
-	// AddJSON 将对象序列化为 JSON 后写入默认字段并追加
-	AddJSON(ctx context.Context, stream string, value any) (id string, err error)
-	// AddAsync 异步入队发布；成功表示任务已进入工作池，不代表 Redis 已确认。入队失败直接返回错误
-	AddAsync(ctx context.Context, stream string, values map[string]string) error
-	// AddBytesAsync 异步入队字节载荷发布
-	AddBytesAsync(ctx context.Context, stream string, payload []byte) error
-	// AddJSONAsync 序列化 JSON 后异步入队发布
-	AddJSONAsync(ctx context.Context, stream string, value any) error
-}
-
 // PublisherService 由拥有底层连接的组件持有。
 type PublisherService interface {
-	Sender
+	streamapi.Sender
 	// Close 幂等关闭发布者，之后的发布调用返回错误；不关闭底层 Redis 客户端。
 	// NewPublisher 只标记关闭。NewComponents 返回的实现会先排空发布工作池，再标记关闭。
 	Close() error
@@ -101,7 +86,7 @@ func (p *Publisher) AddBytes(ctx context.Context, stream string, payload []byte)
 	if payload == nil {
 		return "", errs.New("redisstream: payload 不能为 nil")
 	}
-	return p.Add(ctx, stream, map[string]string{PayloadField: string(payload)})
+	return p.Add(ctx, stream, map[string]string{streamapi.PayloadField: string(payload)})
 }
 
 // AddJSON 将对象序列化为 JSON 后写入默认字段并追加

@@ -1,6 +1,6 @@
 // Package redisratelimit 提供调用式分布式限流能力
 //
-// 依赖 redis.RedisService（OpsRateLimit4Allow），不新建 Redis 连接。
+// 复用已注入的脚本执行器。
 // 用法：在 usecase 入口显式调用 Allow/AllowN；超限返回 ErrRateLimited。
 // Redis 故障策略写在 Rule 上，空白默认 fail_closed。
 //
@@ -10,7 +10,6 @@ package redisratelimit
 import (
 	"context"
 
-	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/logger"
 )
@@ -31,17 +30,17 @@ type LimitService interface {
 
 // limiter 基于 Redis 的限流实现
 type limiter struct {
-	redis  yomiredis.RedisService
+	redis  ScriptRunner
 	prefix string
 }
 
 // noopLimiter 未启用时的空实现，Allow/AllowN 恒成功
 type noopLimiter struct{}
 
-// New 创建限流服务；RedisService 为 nil 或配置非法时 panic
-func New(redisService yomiredis.RedisService, cfg Config) LimitService {
+// New 创建限流服务；ScriptRunner 为 nil 或配置非法时 panic
+func New(redisService ScriptRunner, cfg Config) LimitService {
 	if redisService == nil {
-		panic("redisratelimit: RedisService 不能为 nil")
+		panic("redisratelimit: ScriptRunner 不能为 nil")
 	}
 	if err := cfg.Validate(); err != nil {
 		panic("redisratelimit: " + err.Error())
@@ -73,8 +72,8 @@ func (l *limiter) AllowN(ctx context.Context, key string, n int64, rule Rule) er
 	if err := rule.Validate(); err != nil {
 		return err
 	}
-	if n > yomiredis.MaxRateLimitN {
-		return errs.Newf("redisratelimit: n 超过单次上限 %d", yomiredis.MaxRateLimitN)
+	if n > MaxRateLimitN {
+		return errs.Newf("redisratelimit: n 超过单次上限 %d", MaxRateLimitN)
 	}
 	fullKey, err := buildFullKey(l.prefix, key)
 	if err != nil {
@@ -84,7 +83,7 @@ func (l *limiter) AllowN(ctx context.Context, key string, n int64, rule Rule) er
 		return err
 	}
 
-	allowed, err := l.redis.OpsRateLimit4Allow(ctx, fullKey, rule.Limit, n, rule.Window)
+	allowed, err := l.consume(ctx, fullKey, n, rule)
 	if err != nil {
 		if ctxErr := contextErr(ctx); ctxErr != nil {
 			return ctxErr

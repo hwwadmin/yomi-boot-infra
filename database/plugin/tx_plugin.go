@@ -8,6 +8,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/database/dialect"
 	"github.com/hwwadmin/yomi-boot-infra/database/sqlmeta"
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
@@ -24,7 +25,7 @@ func TxDefinition() plugin.Definition {
 
 // LocalTx 为自定义数据源创建本地事务执行器。数据源所有者负责管理连接池。
 func LocalTx() plugin.Spec {
-	return plugin.Value(database.Tx, []plugin.Port{database.Primary.Port()}, func(_ context.Context, s plugin.Scope) (tx.Executor, error) {
+	return plugin.Value(database.Tx, []capability.Port{database.Primary.Port()}, func(_ context.Context, s plugin.Scope) (tx.Executor, error) {
 		src := plugin.MustGet(s, database.Primary)
 		root := src.Root
 		if root == nil {

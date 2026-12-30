@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/capability"
 )
 
 type Sender interface {
@@ -13,8 +13,8 @@ type Sender interface {
 }
 
 var (
-	Transport = plugin.Define[wire.Transport]("event.transport")
-	Confirmed = plugin.Define[wire.Transport]("event.transport.ack")
-	Publisher = plugin.Define[Sender]("event.publisher")
-	Receiver  = plugin.Define[wire.Receiver]("event.receiver")
+	Transport = capability.Define[wire.Transport]("event.transport")
+	Confirmed = capability.Define[wire.Transport]("event.transport.ack")
+	Publisher = capability.Define[Sender]("event.publisher")
+	Receiver  = capability.Define[wire.Receiver]("event.receiver")
 )

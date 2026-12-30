@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 )
 
@@ -65,15 +66,15 @@ func TestStopReservesIDUntilExit(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cfg := GroupConfig{Stream: "a", Group: "g", Consumer: "c", Start: "0"}
+	cfg := streamapi.GroupConfig{Stream: "a", Group: "g", Consumer: "c", Start: "0"}
 	started := make(chan struct{})
 	oldCanceled, finish, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	if err := m.Start(ctx, "foo", cfg, func(c context.Context, _ Entry) HandleResult {
+	if err := m.Start(ctx, "foo", cfg, func(c context.Context, _ streamapi.Entry) streamapi.HandleResult {
 		close(started)
 		<-c.Done()
 		close(oldCanceled)
 		<-finish
-		return HandleAck
+		return streamapi.HandleAck
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestStopReservesIDUntilExit(t *testing.T) {
 		close(finish)
 		t.Fatal("旧消费者未收到取消信号")
 	}
-	handler := func(context.Context, Entry) HandleResult { return HandleAck }
+	handler := func(context.Context, streamapi.Entry) streamapi.HandleResult { return streamapi.HandleAck }
 	if err := m.Start(ctx, "foo", cfg, handler); err == nil {
 		t.Error("旧消费者停止期间不应允许同 ID 再次启动")
 	}
@@ -112,7 +113,7 @@ func TestStopReservesIDUntilExit(t *testing.T) {
 
 func TestRejectSourceAsDeadStream(t *testing.T) {
 	m := &ConsumerManager{runtime: toRuntimeConfig(Config{KeyPrefix: "test:"})}
-	cfg := GroupConfig{Stream: "work", DeadStream: " work ", Group: "g", Consumer: "c"}
+	cfg := streamapi.GroupConfig{Stream: "work", DeadStream: " work ", Group: "g", Consumer: "c"}
 	if _, err := m.resolveGroupConfig(cfg); err == nil {
 		t.Fatal("不允许死信消息写回原流")
 	}
@@ -142,7 +143,7 @@ func TestStopAcknowledgesOnlyCompletedEntries(t *testing.T) {
 	}
 	var calls, canceled atomic.Int32
 	first := make(chan struct{})
-	err := m.Start(ctx, "b", GroupConfig{Stream: "batch", Consumer: "c", Group: "g", Start: "0", Count: 4}, func(c context.Context, e Entry) HandleResult {
+	err := m.Start(ctx, "b", streamapi.GroupConfig{Stream: "batch", Consumer: "c", Group: "g", Start: "0", Count: 4}, func(c context.Context, e streamapi.Entry) streamapi.HandleResult {
 		if c.Err() != nil {
 			canceled.Add(1)
 		}
@@ -150,7 +151,7 @@ func TestStopAcknowledgesOnlyCompletedEntries(t *testing.T) {
 			close(first)
 			<-c.Done()
 		}
-		return HandleAck
+		return streamapi.HandleAck
 	})
 	if err != nil {
 		t.Fatal(err)

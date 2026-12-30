@@ -11,6 +11,7 @@ import (
 
 	redisv9 "github.com/redis/go-redis/v9"
 
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 )
 
@@ -50,7 +51,7 @@ func TestPublisher_AddBytesAndJSON(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("want 2 messages, got %d", len(msgs))
 	}
-	raw, _ := msgs[1].Values[PayloadField].(string)
+	raw, _ := msgs[1].Values[streamapi.PayloadField].(string)
 	var got payload
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("unmarshal: %v", err)

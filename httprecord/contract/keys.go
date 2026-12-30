@@ -2,10 +2,10 @@ package records
 
 import (
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/capability"
 )
 
 var (
-	Service = plugin.Define[accesslog.Service]("record.service")
-	Handler = plugin.Define[accesslog.Handler]("record.handler")
+	Service = capability.Define[accesslog.Service]("record.service")
+	Handler = capability.Define[accesslog.Handler]("record.handler")
 )

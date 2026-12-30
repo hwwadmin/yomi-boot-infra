@@ -6,13 +6,15 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	storage "github.com/hwwadmin/yomi-boot-infra/oss/contract"
 )
 
 func TestPutObjectPreservesExactKey(t *testing.T) {
 	for _, provider := range []string{"s3", "rustfs", "ali"} {
 		t.Run(provider, func(t *testing.T) {
 			f, endpoint := newFakeS3(t)
-			var s Storage
+			var s storage.Storage
 			switch provider {
 			case "s3":
 				s = newTestS3Storage(t, endpoint)

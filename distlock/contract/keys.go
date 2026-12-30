@@ -3,7 +3,7 @@ package locks
 
 import (
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/capability"
 )
 
-var Factory = plugin.Define[distlock.DistLockFactory]("lock.factory")
+var Factory = capability.Define[distlock.DistLockFactory]("lock.factory")

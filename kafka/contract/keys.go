@@ -1,11 +1,10 @@
-package broker
+package kafkaapi
 
 import (
-	"github.com/hwwadmin/yomi-boot-infra/kafka"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/capability"
 )
 
 var (
-	Publish   = plugin.Define[kafka.Sender]("kafka.publish")
-	Consumers = plugin.Define[kafka.Subscriptions]("kafka.subscriptions")
+	Publish   = capability.Define[Sender]("kafka.publish")
+	Consumers = capability.Define[Subscriptions]("kafka.subscriptions")
 )

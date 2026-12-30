@@ -9,29 +9,34 @@ import (
 	"strings"
 	"time"
 
-	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
-// luaConsumeCaptcha 原子读取并删除验证码；返回 nil 表示不存在
+// RedisCommands 仅声明该组件使用的操作。
+type RedisCommands interface {
+	OpsScript4Eval(ctx context.Context, script string, keys []string, args ...any) (any, error)
+	OpsStr4Set(ctx context.Context, key string, value string, ttl time.Duration) error
+}
+
+// luaConsumeCaptcha 原子读取并删除验证码；不存在时返回空串，避免依赖驱动的空值错误
 const luaConsumeCaptcha = `
 local value = redis.call('GET', KEYS[1])
 if value then
     redis.call('DEL', KEYS[1])
 end
-return value
+return value or ""
 `
 
 // redisStore 是基于 Redis String 的验证码存储
 type redisStore struct {
-	redis  yomiredis.RedisService
+	redis  RedisCommands
 	prefix string
 }
 
 var _ Store = (*redisStore)(nil)
 
 // NewRedisStore 创建基于 Redis 的验证码存储
-func NewRedisStore(redisService yomiredis.RedisService, cfg RedisStoreConfig) (Store, error) {
+func NewRedisStore(redisService RedisCommands, cfg RedisStoreConfig) (Store, error) {
 	if redisService == nil {
 		return nil, invalidArgument("captcha: redis service 不能为 nil")
 	}
@@ -72,9 +77,6 @@ func (s *redisStore) Consume(ctx context.Context, id string) (string, bool, erro
 
 	result, err := s.redis.OpsScript4Eval(ctx, luaConsumeCaptcha, []string{s.key(id)})
 	if err != nil {
-		if yomiredis.IsNotFound(err) {
-			return "", false, nil
-		}
 		return "", false, errs.Wrap(err, "captcha: 读取验证码失败")
 	}
 

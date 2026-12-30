@@ -12,6 +12,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	records "github.com/hwwadmin/yomi-boot-infra/httprecord/contract"
 	"github.com/hwwadmin/yomi-boot/app"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/traceid"
 )
@@ -55,7 +56,7 @@ func (p *producer) Start(_ context.Context, g plugin.Tasks) error {
 func (*producer) Close(context.Context) error { return nil }
 
 func TestMemoryConsumerRoundTripAndDrain(t *testing.T) {
-	b := builder(t, "  enabled: true\n  provider: memory\n  memory: {workers: 2, queue_size: 32}\n")
+	b := builder(t, "  enabled: true\n  provider: memory\n  backend: {workers: 2, queue_size: 32}\n")
 	p := &producer{produced: make(chan struct{})}
 	received := make(chan string, 20)
 	release := make(chan struct{})
@@ -69,7 +70,7 @@ func TestMemoryConsumerRoundTripAndDrain(t *testing.T) {
 			return accesslog.HandleOK()
 		}, nil
 	}, nil))
-	if err := b.Use(handler, plugin.Fixed("producer", plugin.Spec{Enabled: true, Entry: plugin.Worker, Requires: []plugin.Port{records.Service.Port()}, New: func() plugin.Unit { return p }})); err != nil {
+	if err := b.Use(handler, plugin.Fixed("producer", plugin.Spec{Enabled: true, Entry: plugin.Worker, Requires: []capability.Port{records.Service.Port()}, New: func() plugin.Unit { return p }})); err != nil {
 		t.Fatal(err)
 	}
 	r, err := b.Build(t.Context())
@@ -131,7 +132,7 @@ func TestMemoryConsumerWaitsForReadiness(t *testing.T) {
 			return accesslog.HandleOK()
 		}, nil
 	}, nil))
-	send := plugin.Fixed("writer", plugin.Spec{Enabled: true, Requires: []plugin.Port{records.Service.Port()}, New: func() plugin.Unit {
+	send := plugin.Fixed("writer", plugin.Spec{Enabled: true, Requires: []capability.Port{records.Service.Port()}, New: func() plugin.Unit {
 		return &plugin.Resource{Open: func(ctx context.Context, s plugin.Scope) error {
 			plugin.MustGet(s, records.Service).Handle(ctx, &accesslog.Record{Path: "/early"})
 			return nil

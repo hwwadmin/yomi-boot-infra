@@ -10,7 +10,7 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/recordwire"
-	yomikafka "github.com/hwwadmin/yomi-boot-infra/kafka"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/logger"
 )
@@ -38,7 +38,7 @@ func (c KafkaRecordConsumerConfig) MaxRetriesOrDefault() int {
 // StartKafkaRecordConsumer 启动 HTTP 访问记录 Kafka 消费者
 func StartKafkaRecordConsumer(
 	parentCtx context.Context,
-	consumer yomikafka.ConsumerService,
+	consumer kafkaapi.ConsumerStarter,
 	id string,
 	cfg KafkaRecordConsumerConfig,
 	handler accesslog.Handler,
@@ -60,7 +60,7 @@ func StartKafkaRecordConsumer(
 		return errs.New("HTTP 访问记录消费最大重试次数不能小于 0")
 	}
 
-	return consumer.Start(parentCtx, id, yomikafka.ConsumerConfig{
+	return consumer.Start(parentCtx, id, kafkaapi.ConsumerConfig{
 		Topics:            cfg.Topics,
 		GroupID:           cfg.GroupID,
 		MaxHandlerRetries: &maxRetries,
@@ -68,8 +68,8 @@ func StartKafkaRecordConsumer(
 }
 
 // KafkaHandler 复用消息解码和结果映射。
-func KafkaHandler(handler accesslog.Handler) yomikafka.ConsumeHandler {
-	return func(ctx context.Context, msg yomikafka.Message) yomikafka.ConsumeResult {
+func KafkaHandler(handler accesslog.Handler) kafkaapi.ConsumeHandler {
+	return func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		var wire recordwire.Record
 		if err := json.Unmarshal(msg.Value, &wire); err != nil {
 			logger.Warn(ctx, "HTTP 访问记录消息反序列化失败，已丢弃",
@@ -78,7 +78,7 @@ func KafkaHandler(handler accesslog.Handler) yomikafka.ConsumeHandler {
 				"partition", msg.Partition,
 				"offset", msg.Offset,
 			)
-			return yomikafka.AckDrop()
+			return kafkaapi.AckDrop()
 		}
 
 		record := recordwire.ToRecord(wire)
@@ -88,7 +88,7 @@ func KafkaHandler(handler accesslog.Handler) yomikafka.ConsumeHandler {
 				"partition", msg.Partition,
 				"offset", msg.Offset,
 			)
-			return yomikafka.AckDrop()
+			return kafkaapi.AckDrop()
 		}
 
 		return mapRecordHandlerResultToKafka(handler(ctx, record))
@@ -96,15 +96,15 @@ func KafkaHandler(handler accesslog.Handler) yomikafka.ConsumeHandler {
 }
 
 // mapRecordHandlerResultToKafka 将共用 accesslog.Result 映射为 Kafka ConsumeResult
-func mapRecordHandlerResultToKafka(result accesslog.Result) yomikafka.ConsumeResult {
+func mapRecordHandlerResultToKafka(result accesslog.Result) kafkaapi.ConsumeResult {
 	switch result.Status {
 	case accesslog.OK:
-		return yomikafka.AckOK()
+		return kafkaapi.AckOK()
 	case accesslog.Retry:
-		return yomikafka.Retry()
+		return kafkaapi.Retry()
 	case accesslog.Drop:
-		return yomikafka.AckDrop()
+		return kafkaapi.AckDrop()
 	default:
-		return yomikafka.AckDrop()
+		return kafkaapi.AckDrop()
 	}
 }

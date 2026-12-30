@@ -17,6 +17,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/database/dbtest"
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake"
@@ -38,7 +39,7 @@ func newTestEnv(t *testing.T) *testEnv {
 
 	poolDB, cleanupDB := dbtest.New(t, dbtest.WithSQLFiles("sql/mysql/t_sys_biz.sql"))
 	client, cleanupRedis := redistest.NewClient(t)
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		cleanupRedis()
 		cleanupDB()

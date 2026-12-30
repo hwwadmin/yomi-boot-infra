@@ -9,7 +9,7 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
-	"github.com/hwwadmin/yomi-boot-infra/kafka"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 )
 
 // TestMockBroker_PublishAndConsume 验证通过 mock broker 发布消息后消费者可正常拉取并提交偏移量
@@ -58,7 +58,7 @@ func TestMockBroker_PublisherAndConsumer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if err := publisher.Publish(ctx, kafka.PublishRequest{
+	if err := publisher.Publish(ctx, kafkaapi.PublishRequest{
 		Topic: topic,
 		Value: []byte("payload"),
 	}); err != nil {
@@ -66,7 +66,7 @@ func TestMockBroker_PublisherAndConsumer(t *testing.T) {
 	}
 
 	handlerCalled := make(chan struct{}, 1)
-	err := consumer.Start(ctx, "test-consumer", broker.ConsumerConfig([]string{topic}, "events-group"), func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
+	err := consumer.Start(ctx, "test-consumer", broker.ConsumerConfig([]string{topic}, "events-group"), func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		if string(msg.Value) != "payload" {
 			t.Errorf("unexpected value: %q", msg.Value)
 		}
@@ -74,7 +74,7 @@ func TestMockBroker_PublisherAndConsumer(t *testing.T) {
 		case handlerCalled <- struct{}{}:
 		default:
 		}
-		return kafka.AckOK()
+		return kafkaapi.AckOK()
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -108,15 +108,15 @@ func TestMockBroker_ConsumerRetriesSameMessage(t *testing.T) {
 	var doneOnce sync.Once
 	handlerDone := make(chan struct{})
 
-	err := consumer.Start(ctx, "retry-consumer", broker.ConsumerConfig([]string{topic}, "retry-group"), func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
+	err := consumer.Start(ctx, "retry-consumer", broker.ConsumerConfig([]string{topic}, "retry-group"), func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		if string(msg.Value) != "retry-me" {
 			t.Errorf("unexpected value: %q", msg.Value)
 		}
 		if attempts.Add(1) < 3 {
-			return kafka.Retry()
+			return kafkaapi.Retry()
 		}
 		doneOnce.Do(func() { close(handlerDone) })
-		return kafka.AckOK()
+		return kafkaapi.AckOK()
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -151,7 +151,7 @@ func TestMockBroker_ConsumerAckDrop(t *testing.T) {
 	}
 
 	handlerCalled := make(chan struct{}, 1)
-	err := consumer.Start(ctx, "drop-consumer", broker.ConsumerConfig([]string{topic}, "drop-group"), func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
+	err := consumer.Start(ctx, "drop-consumer", broker.ConsumerConfig([]string{topic}, "drop-group"), func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		if string(msg.Value) != "drop-me" {
 			t.Errorf("unexpected value: %q", msg.Value)
 		}
@@ -159,7 +159,7 @@ func TestMockBroker_ConsumerAckDrop(t *testing.T) {
 		case handlerCalled <- struct{}{}:
 		default:
 		}
-		return kafka.AckDrop()
+		return kafkaapi.AckDrop()
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -199,13 +199,13 @@ func TestMockBroker_ConsumerMaxRetriesZero(t *testing.T) {
 	cfg := broker.ConsumerConfig([]string{topic}, "max-zero-group")
 	cfg.MaxHandlerRetries = maxHandlerRetriesPtr(0)
 
-	err := consumer.Start(ctx, "max-zero-consumer", cfg, func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
+	err := consumer.Start(ctx, "max-zero-consumer", cfg, func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		attempts.Add(1)
 		select {
 		case handlerDone <- struct{}{}:
 		default:
 		}
-		return kafka.Retry()
+		return kafkaapi.Retry()
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -247,20 +247,20 @@ func TestMockBroker_ConsumerMaxRetriesExceeded(t *testing.T) {
 	cfg := broker.ConsumerConfig([]string{topic}, "max-exceeded-group")
 	cfg.MaxHandlerRetries = maxHandlerRetriesPtr(2)
 
-	err := consumer.Start(ctx, "max-exceeded-consumer", cfg, func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
+	err := consumer.Start(ctx, "max-exceeded-consumer", cfg, func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		switch string(msg.Value) {
 		case "poison":
 			poisonAttempts.Add(1)
-			return kafka.Retry()
+			return kafkaapi.Retry()
 		case "healthy":
 			select {
 			case healthyDone <- struct{}{}:
 			default:
 			}
-			return kafka.AckOK()
+			return kafkaapi.AckOK()
 		default:
 			t.Errorf("unexpected value: %q", msg.Value)
-			return kafka.AckDrop()
+			return kafkaapi.AckDrop()
 		}
 	})
 	if err != nil {
@@ -303,7 +303,7 @@ func TestMockBroker_ConsumerHandlerPanic(t *testing.T) {
 	cfg := broker.ConsumerConfig([]string{topic}, "panic-group")
 	cfg.MaxHandlerRetries = maxHandlerRetriesPtr(1)
 
-	err := consumer.Start(ctx, "panic-consumer", cfg, func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
+	err := consumer.Start(ctx, "panic-consumer", cfg, func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		switch string(msg.Value) {
 		case "poison":
 			poisonAttempts.Add(1)
@@ -313,10 +313,10 @@ func TestMockBroker_ConsumerHandlerPanic(t *testing.T) {
 			case healthyDone <- struct{}{}:
 			default:
 			}
-			return kafka.AckOK()
+			return kafkaapi.AckOK()
 		default:
 			t.Errorf("unexpected value: %q", msg.Value)
-			return kafka.AckDrop()
+			return kafkaapi.AckDrop()
 		}
 	})
 	if err != nil {
@@ -347,8 +347,8 @@ func TestMockBroker_ConsumerInvalidMaxHandlerRetries(t *testing.T) {
 	cfg := broker.ConsumerConfig([]string{"invalid-retries"}, "invalid-group")
 	cfg.MaxHandlerRetries = maxHandlerRetriesPtr(-2)
 
-	err := consumer.Start(ctx, "invalid-consumer", cfg, func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
-		return kafka.AckOK()
+	err := consumer.Start(ctx, "invalid-consumer", cfg, func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
+		return kafkaapi.AckOK()
 	})
 	if err == nil {
 		t.Fatal("expected Start to fail for invalid MaxHandlerRetries")
@@ -363,8 +363,8 @@ func TestMockBroker_ConsumerStopIdempotent(t *testing.T) {
 	consumer := NewConsumerManager(t, broker)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	err := consumer.Start(ctx, "idempotent-consumer", broker.ConsumerConfig([]string{topic}, "idempotent-group"), func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
-		return kafka.AckOK()
+	err := consumer.Start(ctx, "idempotent-consumer", broker.ConsumerConfig([]string{topic}, "idempotent-group"), func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
+		return kafkaapi.AckOK()
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -387,13 +387,13 @@ func TestMockBroker_ConsumerCloseAfterContextCancel(t *testing.T) {
 	consumer := NewConsumerManager(t, broker)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	if err := consumer.Start(ctx, "close-consumer-1", broker.ConsumerConfig([]string{topic}, "close-group-1"), func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
-		return kafka.AckOK()
+	if err := consumer.Start(ctx, "close-consumer-1", broker.ConsumerConfig([]string{topic}, "close-group-1"), func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
+		return kafkaapi.AckOK()
 	}); err != nil {
 		t.Fatalf("Start consumer-1: %v", err)
 	}
-	if err := consumer.Start(ctx, "close-consumer-2", broker.ConsumerConfig([]string{topic}, "close-group-2"), func(ctx context.Context, msg kafka.Message) kafka.ConsumeResult {
-		return kafka.AckOK()
+	if err := consumer.Start(ctx, "close-consumer-2", broker.ConsumerConfig([]string{topic}, "close-group-2"), func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
+		return kafkaapi.AckOK()
 	}); err != nil {
 		t.Fatalf("Start consumer-2: %v", err)
 	}

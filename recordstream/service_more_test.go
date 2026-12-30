@@ -13,6 +13,7 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	"github.com/hwwadmin/yomi-boot-infra/redisstream"
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 )
 
@@ -94,11 +95,11 @@ func TestStartRedisStreamRecordConsumerDropsInvalid(t *testing.T) {
 		t.Fatalf("写入空 payload 消息失败: %v", err)
 	}
 	// payload 为非法 JSON 的消息
-	if err := client.XAdd(ctx, &redis.XAddArgs{Stream: stream, Values: map[string]any{redisstream.PayloadField: "not-json"}}).Err(); err != nil {
+	if err := client.XAdd(ctx, &redis.XAddArgs{Stream: stream, Values: map[string]any{streamapi.PayloadField: "not-json"}}).Err(); err != nil {
 		t.Fatalf("写入非法消息失败: %v", err)
 	}
 	// 空对象 wire（Method/Path/TraceParent 均空）应视为无效
-	if err := client.XAdd(ctx, &redis.XAddArgs{Stream: stream, Values: map[string]any{redisstream.PayloadField: "{}"}}).Err(); err != nil {
+	if err := client.XAdd(ctx, &redis.XAddArgs{Stream: stream, Values: map[string]any{streamapi.PayloadField: "{}"}}).Err(); err != nil {
 		t.Fatalf("写入空 wire 消息失败: %v", err)
 	}
 

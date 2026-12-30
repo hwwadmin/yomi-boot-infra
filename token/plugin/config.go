@@ -3,6 +3,7 @@ package tokenplugin
 import (
 	"github.com/hwwadmin/yomi-boot-infra/token"
 	tokens "github.com/hwwadmin/yomi-boot-infra/token/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/config"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -53,6 +54,6 @@ func ConfigSection() config.Section {
 		if !c.EnabledOrDefault() {
 			return nil
 		}
-		return []plugin.Role{{Switch: "enabled", Provides: []plugin.Port{tokens.Service.Port()}}}
+		return []plugin.Role{{Switch: "enabled", Provides: []capability.Port{tokens.Service.Port()}}}
 	})
 }

@@ -1,8 +1,7 @@
 package storage
 
 import (
-	"github.com/hwwadmin/yomi-boot-infra/oss"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/capability"
 )
 
-var Primary = plugin.Define[oss.Storage]("storage.primary")
+var Primary = capability.Define[Storage]("storage.primary")

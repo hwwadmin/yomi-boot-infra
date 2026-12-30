@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hwwadmin/yomi-boot-infra/internal/publishqueue"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot-infra/worker"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
@@ -30,16 +31,16 @@ func newAsyncPublisher(sync PublisherService, publishWorker worker.WorkerService
 
 // WaitsForAck 只描述同步方法，异步方法成功仍仅表示入队。
 func (p *asyncPublisher) WaitsForAck() bool {
-	return p != nil && RequireBrokerAck(p.sync) == nil
+	return p != nil && kafkaapi.RequireBrokerAck(p.sync) == nil
 }
 
 // Publish 向指定主题发布一条消息
-func (p *asyncPublisher) Publish(ctx context.Context, req PublishRequest) error {
+func (p *asyncPublisher) Publish(ctx context.Context, req kafkaapi.PublishRequest) error {
 	return p.sync.Publish(ctx, req)
 }
 
 // PublishBatch 批量发布多条消息
-func (p *asyncPublisher) PublishBatch(ctx context.Context, reqs []PublishRequest) error {
+func (p *asyncPublisher) PublishBatch(ctx context.Context, reqs []kafkaapi.PublishRequest) error {
 	return p.sync.PublishBatch(ctx, reqs)
 }
 
@@ -49,7 +50,7 @@ func (p *asyncPublisher) PublishJSON(ctx context.Context, topic string, key stri
 }
 
 // PublishAsync 异步入队发布。成功仅表示任务已入队，不代表 Kafka 已确认。入队失败直接返回错误。
-func (p *asyncPublisher) PublishAsync(ctx context.Context, req PublishRequest) error {
+func (p *asyncPublisher) PublishAsync(ctx context.Context, req kafkaapi.PublishRequest) error {
 	if err := validatePublishRequest(req); err != nil {
 		return err
 	}
@@ -60,11 +61,11 @@ func (p *asyncPublisher) PublishAsync(ctx context.Context, req PublishRequest) e
 }
 
 // PublishBatchAsync 异步入队批量发布；入队失败直接返回错误，策略同 PublishAsync
-func (p *asyncPublisher) PublishBatchAsync(ctx context.Context, reqs []PublishRequest) error {
+func (p *asyncPublisher) PublishBatchAsync(ctx context.Context, reqs []kafkaapi.PublishRequest) error {
 	if len(reqs) == 0 {
 		return nil
 	}
-	cloned := make([]PublishRequest, len(reqs))
+	cloned := make([]kafkaapi.PublishRequest, len(reqs))
 	for i, req := range reqs {
 		if err := validatePublishRequest(req); err != nil {
 			return errs.Wrap(err, "批量消息第 %d 条校验失败", i)
@@ -88,7 +89,7 @@ func (p *asyncPublisher) PublishJSONAsync(ctx context.Context, topic string, key
 		keyBytes = []byte(key)
 	}
 
-	return p.PublishAsync(ctx, PublishRequest{
+	return p.PublishAsync(ctx, kafkaapi.PublishRequest{
 		Topic: topic,
 		Key:   keyBytes,
 		Value: payload,
@@ -106,8 +107,8 @@ func (p *asyncPublisher) Close() error {
 }
 
 // clonePublishRequest 深拷贝发布请求，避免异步执行时与调用方共享底层字节切片
-func clonePublishRequest(req PublishRequest) PublishRequest {
-	return PublishRequest{
+func clonePublishRequest(req kafkaapi.PublishRequest) kafkaapi.PublishRequest {
+	return kafkaapi.PublishRequest{
 		Topic:   req.Topic,
 		Key:     cloneBytes(req.Key),
 		Value:   cloneBytes(req.Value),
@@ -115,13 +116,13 @@ func clonePublishRequest(req PublishRequest) PublishRequest {
 	}
 }
 
-func cloneHeaders(headers []Header) []Header {
+func cloneHeaders(headers []kafkaapi.Header) []kafkaapi.Header {
 	if headers == nil {
 		return nil
 	}
-	cloned := make([]Header, len(headers))
+	cloned := make([]kafkaapi.Header, len(headers))
 	for i, h := range headers {
-		cloned[i] = Header{Key: h.Key, Value: cloneBytes(h.Value)}
+		cloned[i] = kafkaapi.Header{Key: h.Key, Value: cloneBytes(h.Value)}
 	}
 	return cloned
 }

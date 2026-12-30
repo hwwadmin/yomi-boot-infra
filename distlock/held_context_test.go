@@ -2,8 +2,11 @@ package distlock
 
 import (
 	"context"
+	stderrors "errors"
 	"testing"
 	"time"
+
+	"github.com/hwwadmin/yomi-boot/errs"
 )
 
 // stubHeldLock 仅用于 BindHeldContext 单测的最小 Lock 桩
@@ -109,3 +112,28 @@ func TestBindHeldContext_StopReleasesGoroutine(t *testing.T) {
 		t.Fatal("stop 未在 1s 内返回，监听 goroutine 可能泄漏")
 	}
 }
+
+func TestRunWithLock_NilAndLockErrorAndLost(t *testing.T) {
+	if err := RunWithLock(context.Background(), nil, func(context.Context) error { return nil }); err == nil {
+		t.Fatal("nil lock 应失败")
+	}
+	if err := RunWithLock(context.Background(), &stubHeldLock{}, nil); err == nil {
+		t.Fatal("nil fn 应失败")
+	}
+	if err := RunWithLock(context.Background(), &errLock{}, func(context.Context) error { return nil }); err == nil {
+		t.Fatal("加锁失败应返回错误")
+	}
+
+	held, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := RunWithLock(context.Background(), &stubHeldLock{held: held}, func(context.Context) error {
+		return stderrors.New("biz")
+	})
+	if err == nil || !errs.Is(err, ErrLockLost) {
+		t.Fatalf("业务失败且锁已丢失时应合并 ErrLockLost: %v", err)
+	}
+}
+
+type errLock struct{ stubHeldLock }
+
+func (errLock) Lock(context.Context) error { return stderrors.New("lock down") }

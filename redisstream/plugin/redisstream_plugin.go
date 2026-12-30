@@ -4,9 +4,10 @@ import (
 	"context"
 	"time"
 
-	cache "github.com/hwwadmin/yomi-boot-infra/redis/contract"
+	"github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot-infra/redisstream"
 	stream "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
@@ -22,7 +23,7 @@ func PublisherDefinition() plugin.Definition {
 		}
 		cfg := c.publisherConfig()
 		return plugin.Spec{
-			Enabled: true, Requires: []plugin.Port{cache.Client.Port()}, Provides: []plugin.Port{stream.Publish.Port()},
+			Enabled: true, Requires: []capability.Port{redis.Client.Port()}, Provides: []capability.Port{stream.Publish.Port()},
 			New: func() plugin.Unit { return &publisherUnit{config: cfg} },
 		}
 	}).ActivatedBy(SectionKey + ".publisher_enabled")
@@ -35,7 +36,7 @@ func ConsumerDefinition() plugin.Definition {
 		}
 		cfg := c.consumerConfig()
 		return plugin.Spec{
-			Enabled: true, Requires: []plugin.Port{cache.Client.Port()}, Provides: []plugin.Port{stream.Consumers.Port()},
+			Enabled: true, Requires: []capability.Port{redis.Client.Port()}, Provides: []capability.Port{stream.Consumers.Port()},
 			IntakeBlock: time.Duration(cfg.BlockMS) * time.Millisecond,
 			New:         func() plugin.Unit { return subscriptions(cfg) },
 		}
@@ -45,12 +46,12 @@ func ConsumerDefinition() plugin.Definition {
 func subscriptions(cfg redisstream.Config) plugin.Unit {
 	r := &plugin.Resource{}
 	r.Open = func(_ context.Context, s plugin.Scope) error {
-		manager, err := redisstream.NewSubscriptions(cfg, plugin.MustGet(s, cache.Client))
+		manager, err := redisstream.NewSubscriptions(cfg, plugin.MustGet(s, redis.Client))
 		if err != nil {
 			return err
 		}
 		r.Release = func(context.Context) error { return manager.Close() }
-		return plugin.Provide[redisstream.Subscriptions](s, stream.Consumers, struct{ redisstream.Subscriptions }{manager})
+		return plugin.Provide[stream.Subscriptions](s, stream.Consumers, struct{ stream.Subscriptions }{manager})
 	}
 	return r
 }
@@ -61,12 +62,12 @@ type publisherUnit struct {
 }
 
 func (u *publisherUnit) Init(ctx context.Context, s plugin.Scope) error {
-	pub, err := redisstream.NewManagedPublisher(ctx, u.config, plugin.MustGet(s, cache.Client))
+	pub, err := redisstream.NewManagedPublisher(ctx, u.config, plugin.MustGet(s, redis.Client))
 	if err != nil {
 		return err
 	}
 	u.pub = pub
-	return plugin.Provide[redisstream.Sender](s, stream.Publish, struct{ redisstream.Sender }{pub})
+	return plugin.Provide[stream.Sender](s, stream.Publish, struct{ stream.Sender }{pub})
 }
 
 func (u *publisherUnit) Drain(ctx context.Context) error { return u.pub.Drain(ctx) }

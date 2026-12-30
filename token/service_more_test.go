@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	tokenapi "github.com/hwwadmin/yomi-boot-infra/token/contract"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
@@ -51,69 +52,18 @@ func TestConfigValidate(t *testing.T) {
 	}
 }
 
-// TestShouldSkipValidate 验证跳过校验路径的规范化匹配
-func TestShouldSkipValidate(t *testing.T) {
-	m := &TokenMiddleware{authConfig: Config{SkipValidatePaths: []string{"/public", " /health ", "/"}}}
-
-	cases := []struct {
-		path string
-		want bool
-	}{
-		{path: "/public", want: true},
-		{path: "/public/", want: true},
-		{path: "/health", want: true},
-		{path: "/", want: true},
-		{path: "", want: false},
-		{path: ".", want: false},
-		{path: "/api/secure", want: false},
-		{path: "/public/other", want: false},
-	}
-	for _, tc := range cases {
-		if got := m.shouldSkipValidate(tc.path); got != tc.want {
-			t.Fatalf("shouldSkipValidate(%q) 期望 %v，实际 %v", tc.path, tc.want, got)
-		}
-	}
-
-	blank := &TokenMiddleware{authConfig: Config{SkipValidatePaths: []string{"", "."}}}
-	if blank.shouldSkipValidate("/") {
-		t.Fatal("空字符串和 . 不能当作根路径 /")
-	}
-}
-
-// TestExtractToken 验证 Bearer 令牌提取的大小写、空白与裸令牌处理
-func TestExtractToken(t *testing.T) {
-	cases := []struct {
-		header string
-		want   string
-	}{
-		{header: "Bearer abc", want: "abc"},
-		{header: "bearer abc", want: "abc"},
-		{header: "  Bearer   abc  ", want: "abc"},
-		{header: "raw-token", want: "raw-token"},
-		{header: "", want: ""},
-		{header: "   ", want: ""},
-		{header: "Bearer", want: "Bearer"},
-		{header: "Bearer    ", want: "Bearer"}, // 无空格分隔按裸令牌返回
-	}
-	for _, tc := range cases {
-		if got := extractToken(tc.header); got != tc.want {
-			t.Fatalf("extractToken(%q) 期望 %q，实际 %q", tc.header, tc.want, got)
-		}
-	}
-}
-
 // TestValidateSessionSnapshot 验证会话快照关键字段校验
 func TestValidateSessionSnapshot(t *testing.T) {
-	if err := validateSessionSnapshot(nil); err == nil {
+	if err := tokenapi.ValidateSessionSnapshot(nil); err == nil {
 		t.Fatal("nil 会话应返回错误")
 	}
-	if err := validateSessionSnapshot(&TokenSession{IssuedAt: time.Now()}); err == nil {
+	if err := tokenapi.ValidateSessionSnapshot(&tokenapi.TokenSession{IssuedAt: time.Now()}); err == nil {
 		t.Fatal("UserID 为 0 应返回错误")
 	}
-	if err := validateSessionSnapshot(&TokenSession{UserID: 1}); err == nil {
+	if err := tokenapi.ValidateSessionSnapshot(&tokenapi.TokenSession{UserID: 1}); err == nil {
 		t.Fatal("签发时间为零应返回错误")
 	}
-	if err := validateSessionSnapshot(&TokenSession{UserID: 1, IssuedAt: time.Now()}); err != nil {
+	if err := tokenapi.ValidateSessionSnapshot(&tokenapi.TokenSession{UserID: 1, IssuedAt: time.Now()}); err != nil {
 		t.Fatalf("合法会话不应报错: %v", err)
 	}
 }
@@ -125,14 +75,14 @@ func TestServiceRevokeAndRevokeByUserID(t *testing.T) {
 	ctx := context.Background()
 
 	issue := func() string {
-		tokenValue, err := service.Issue(ctx, &TokenSession{UserID: 5001, IssuedAt: time.Now()})
+		tokenValue, err := service.Issue(ctx, &tokenapi.TokenSession{UserID: 5001, IssuedAt: time.Now()})
 		if err != nil {
 			t.Fatalf("签发失败: %v", err)
 		}
 		return tokenValue
 	}
 
-	if err := service.Revoke(ctx, ""); !errs.Is(err, ErrTokenInvalid) {
+	if err := service.Revoke(ctx, ""); !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("空令牌应返回 ErrTokenInvalid, err=%v", err)
 	}
 
@@ -140,7 +90,7 @@ func TestServiceRevokeAndRevokeByUserID(t *testing.T) {
 	if err := service.Revoke(ctx, tokenA); err != nil {
 		t.Fatalf("撤销令牌 A 失败: %v", err)
 	}
-	if _, err := service.Validate(ctx, tokenA); !errs.Is(err, ErrTokenInvalid) {
+	if _, err := service.Validate(ctx, tokenA); !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("已撤销令牌应校验失败, err=%v", err)
 	}
 	if _, err := service.Validate(ctx, tokenB); err != nil {
@@ -153,7 +103,7 @@ func TestServiceRevokeAndRevokeByUserID(t *testing.T) {
 	if err := service.RevokeByUserID(ctx, 5001); err != nil {
 		t.Fatalf("按用户撤销失败: %v", err)
 	}
-	if _, err := service.Validate(ctx, tokenB); !errs.Is(err, ErrTokenInvalid) {
+	if _, err := service.Validate(ctx, tokenB); !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("按用户撤销后令牌应全部失效, err=%v", err)
 	}
 }
@@ -171,7 +121,7 @@ func TestServiceListByUserID(t *testing.T) {
 	// 显式递增签发时间（ExpireAt 留空由 Issue 按 TTL 补齐），验证按签发时间倒序排列
 	base := time.Now().Add(-2 * time.Minute)
 	for i := 0; i < 3; i++ {
-		if _, err := service.Issue(ctx, &TokenSession{
+		if _, err := service.Issue(ctx, &tokenapi.TokenSession{
 			UserID:   6001,
 			IssuedAt: base.Add(time.Duration(i) * time.Minute),
 		}); err != nil {
@@ -204,10 +154,12 @@ type countingTokenService struct {
 }
 
 // Issue 空实现
-func (s *countingTokenService) Issue(context.Context, *TokenSession) (string, error) { return "", nil }
+func (s *countingTokenService) Issue(context.Context, *tokenapi.TokenSession) (string, error) {
+	return "", nil
+}
 
 // Validate 空实现
-func (s *countingTokenService) Validate(context.Context, string) (*TokenSession, error) {
+func (s *countingTokenService) Validate(context.Context, string) (*tokenapi.TokenSession, error) {
 	return nil, nil
 }
 
@@ -249,10 +201,10 @@ func TestRevokeByRelIDs(t *testing.T) {
 
 // TestTokenSessionDeleteContextValue 验证自定义上下文字段删除
 func TestTokenSessionDeleteContextValue(t *testing.T) {
-	var nilSession *TokenSession
+	var nilSession *tokenapi.TokenSession
 	nilSession.DeleteContextValue("k") // nil 接收器安全
 
-	session := &TokenSession{}
+	session := &tokenapi.TokenSession{}
 	session.DeleteContextValue("") // 空 key 无副作用
 	session.SetContextValue("k", "v")
 	session.DeleteContextValue("k")
@@ -271,15 +223,17 @@ func (errGenerator) NewToken() (string, error) { return "", errs.New("no token")
 type failingStore struct{}
 
 // Save 返回预设错误
-func (failingStore) Save(context.Context, string, string, *TokenSession, time.Duration) error {
+func (failingStore) Save(context.Context, string, string, *tokenapi.TokenSession, time.Duration) error {
 	return errs.New("store down")
 }
 
 // Load 空实现
-func (failingStore) Load(context.Context, string, string) (*TokenSession, error) { return nil, nil }
+func (failingStore) Load(context.Context, string, string) (*tokenapi.TokenSession, error) {
+	return nil, nil
+}
 
 // ListByUserID 空实现
-func (failingStore) ListByUserID(context.Context, string, int64) ([]*UserTokenSession, error) {
+func (failingStore) ListByUserID(context.Context, string, int64) ([]*tokenapi.UserTokenSession, error) {
 	return nil, nil
 }
 
@@ -293,7 +247,7 @@ func (failingStore) DeleteByTokenHash(context.Context, string, string) error { r
 func (failingStore) DeleteByUserID(context.Context, string, int64) error { return nil }
 
 // ReplaceUserSession 返回预设错误
-func (failingStore) ReplaceUserSession(context.Context, string, string, *TokenSession, time.Duration) error {
+func (failingStore) ReplaceUserSession(context.Context, string, string, *tokenapi.TokenSession, time.Duration) error {
 	return errs.New("store down")
 }
 
@@ -305,7 +259,7 @@ func TestIssueRejectsOverflowTTL(t *testing.T) {
 		AllowMultiLogin: true,
 		StorePrefix:     "yomi:test:token",
 	}, nil)
-	if _, err := service.Issue(context.Background(), &TokenSession{UserID: 1}); err == nil {
+	if _, err := service.Issue(context.Background(), &tokenapi.TokenSession{UserID: 1}); err == nil {
 		t.Fatal("溢出的有效期应拒绝签发")
 	}
 	if store.saveCalls != 0 || store.replaceCalls != 0 {
@@ -320,14 +274,14 @@ func TestIssueFailurePaths(t *testing.T) {
 	failingGen := NewService(errGenerator{}, failingStore{}, Config{
 		TokenTTLMinutes: 30, AllowMultiLogin: true, StorePrefix: "yomi:test:token",
 	}, nil)
-	if _, err := failingGen.Issue(ctx, &TokenSession{UserID: 1}); err == nil {
+	if _, err := failingGen.Issue(ctx, &tokenapi.TokenSession{UserID: 1}); err == nil {
 		t.Fatal("生成器故障应返回错误")
 	}
 
 	failingSave := NewService(NewUUIDGenerator(), failingStore{}, Config{
 		TokenTTLMinutes: 30, AllowMultiLogin: true, StorePrefix: "yomi:test:token",
 	}, nil)
-	if _, err := failingSave.Issue(ctx, &TokenSession{UserID: 1}); err == nil {
+	if _, err := failingSave.Issue(ctx, &tokenapi.TokenSession{UserID: 1}); err == nil {
 		t.Fatal("存储故障应返回错误")
 	}
 }
@@ -341,7 +295,7 @@ type replaceSpyStore struct {
 }
 
 // ReplaceUserSession 记录调用并返回错误
-func (s *replaceSpyStore) ReplaceUserSession(context.Context, string, string, *TokenSession, time.Duration) error {
+func (s *replaceSpyStore) ReplaceUserSession(context.Context, string, string, *tokenapi.TokenSession, time.Duration) error {
 	s.replaceCalls++
 	return errs.New("replace down")
 }
@@ -353,7 +307,7 @@ func (s *replaceSpyStore) DeleteByUserID(context.Context, string, int64) error {
 }
 
 // Save 记录调用并返回错误
-func (s *replaceSpyStore) Save(context.Context, string, string, *TokenSession, time.Duration) error {
+func (s *replaceSpyStore) Save(context.Context, string, string, *tokenapi.TokenSession, time.Duration) error {
 	s.saveCalls++
 	return errs.New("store down")
 }
@@ -368,7 +322,7 @@ func TestIssueTokenSingleLoginUsesAtomicReplace(t *testing.T) {
 		ttl:        30 * time.Minute,
 	}
 
-	if _, err := service.issueToken(context.Background(), &TokenSession{UserID: 1}); err == nil {
+	if _, err := service.issueToken(context.Background(), &tokenapi.TokenSession{UserID: 1}); err == nil {
 		t.Fatal("替换失败应返回错误")
 	}
 	if store.replaceCalls != 1 || store.deleteUserCalls != 0 || store.saveCalls != 0 {
@@ -386,7 +340,7 @@ func TestIssueTokenGeneratorFailureSkipsStore(t *testing.T) {
 		ttl:        30 * time.Minute,
 	}
 
-	if _, err := service.issueToken(context.Background(), &TokenSession{UserID: 1}); err == nil {
+	if _, err := service.issueToken(context.Background(), &tokenapi.TokenSession{UserID: 1}); err == nil {
 		t.Fatal("生成器故障应返回错误")
 	}
 	if store.replaceCalls != 0 || store.deleteUserCalls != 0 || store.saveCalls != 0 {
@@ -399,71 +353,71 @@ func TestSessionContextOps(t *testing.T) {
 	ctx := context.Background()
 
 	// 无会话时的各操作兜底
-	if _, ok := SessionFromContext(ctx); ok {
+	if _, ok := tokenapi.SessionFromContext(ctx); ok {
 		t.Fatal("无会话应返回 false")
 	}
-	if _, err := OperatorID(ctx); !errs.Is(err, ErrTokenInvalid) {
+	if _, err := tokenapi.OperatorID(ctx); !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("无会话应返回 ErrTokenInvalid, err=%v", err)
 	}
-	if _, ok := TokenValueFromContext(ctx); ok {
+	if _, ok := tokenapi.TokenValueFromContext(ctx); ok {
 		t.Fatal("无令牌应返回 false")
 	}
-	if TokenContextMapFromContext(ctx) != nil {
+	if tokenapi.TokenContextMapFromContext(ctx) != nil {
 		t.Fatal("无会话应返回 nil 上下文快照")
 	}
-	if _, ok := TokenContextValueFromContext(ctx, "k"); ok {
+	if _, ok := tokenapi.TokenContextValueFromContext(ctx, "k"); ok {
 		t.Fatal("无会话读取字段应返回 false")
 	}
-	if SetTokenContextValue(ctx, "k", "v") {
+	if tokenapi.SetTokenContextValue(ctx, "k", "v") {
 		t.Fatal("无会话写入应返回 false")
 	}
-	if DeleteTokenContextValue(ctx, "k") {
+	if tokenapi.DeleteTokenContextValue(ctx, "k") {
 		t.Fatal("无会话删除应返回 false")
 	}
 
 	// 带会话的完整往返
-	session := &TokenSession{UserID: 9101, ClientType: "admin"}
+	session := &tokenapi.TokenSession{UserID: 9101, ClientType: "admin"}
 	session.SetContextValue("tenant", "t1")
-	ctx = WithSession(ctx, session)
-	ctx = WithTokenValue(ctx, "  plain-token  ")
+	ctx = tokenapi.WithSession(ctx, session)
+	ctx = tokenapi.WithTokenValue(ctx, "  plain-token  ")
 
-	got, ok := SessionFromContext(ctx)
+	got, ok := tokenapi.SessionFromContext(ctx)
 	if !ok || got.UserID != 9101 || got.ClientType != "admin" {
 		t.Fatalf("会话往返不符: %+v %v", got, ok)
 	}
-	if tokenValue, ok := TokenValueFromContext(ctx); !ok || tokenValue != "plain-token" {
+	if tokenValue, ok := tokenapi.TokenValueFromContext(ctx); !ok || tokenValue != "plain-token" {
 		t.Fatalf("令牌值应裁剪后往返: %q %v", tokenValue, ok)
 	}
-	operatorID, err := OperatorID(ctx)
+	operatorID, err := tokenapi.OperatorID(ctx)
 	if err != nil || operatorID != 9101 {
 		t.Fatalf("OperatorID 应取会话用户: %d %v", operatorID, err)
 	}
-	if m := TokenContextMapFromContext(ctx); m["tenant"] != "t1" {
+	if m := tokenapi.TokenContextMapFromContext(ctx); m["tenant"] != "t1" {
 		t.Fatalf("上下文快照不符: %v", m)
 	}
-	if v, ok := TokenContextValueFromContext(ctx, "tenant"); !ok || v != "t1" {
+	if v, ok := tokenapi.TokenContextValueFromContext(ctx, "tenant"); !ok || v != "t1" {
 		t.Fatalf("上下文字段读取不符: %v %v", v, ok)
 	}
-	if !SetTokenContextValue(ctx, "k2", "v2") {
+	if !tokenapi.SetTokenContextValue(ctx, "k2", "v2") {
 		t.Fatal("有会话时写入应成功")
 	}
-	if v, ok := TokenContextValueFromContext(ctx, "k2"); !ok || v != "v2" {
+	if v, ok := tokenapi.TokenContextValueFromContext(ctx, "k2"); !ok || v != "v2" {
 		t.Fatalf("写入字段应可读回: %v %v", v, ok)
 	}
-	if !DeleteTokenContextValue(ctx, "k2") {
+	if !tokenapi.DeleteTokenContextValue(ctx, "k2") {
 		t.Fatal("有会话时删除应成功")
 	}
-	if _, ok := TokenContextValueFromContext(ctx, "k2"); ok {
+	if _, ok := tokenapi.TokenContextValueFromContext(ctx, "k2"); ok {
 		t.Fatal("删除后字段应不存在")
 	}
 
 	// 空令牌值的边界
-	emptyCtx := WithTokenValue(context.Background(), "   ")
-	if _, ok := TokenValueFromContext(emptyCtx); ok {
+	emptyCtx := tokenapi.WithTokenValue(context.Background(), "   ")
+	if _, ok := tokenapi.TokenValueFromContext(emptyCtx); ok {
 		t.Fatal("空令牌值应返回 false")
 	}
-	zeroSession := WithSession(context.Background(), &TokenSession{})
-	if _, err := OperatorID(zeroSession); !errs.Is(err, ErrTokenInvalid) {
+	zeroSession := tokenapi.WithSession(context.Background(), &tokenapi.TokenSession{})
+	if _, err := tokenapi.OperatorID(zeroSession); !errs.Is(err, tokenapi.ErrTokenInvalid) {
 		t.Fatalf("UserID 为 0 应返回 ErrTokenInvalid, err=%v", err)
 	}
 }
@@ -472,9 +426,9 @@ func TestService_LoadErrorBadSnapshotAndTieSort(t *testing.T) {
 	issued := time.Now()
 	store := &scriptStore{
 		loadErr: errs.New("redis down"),
-		list: []*UserTokenSession{
-			{TokenHash: "b", Session: &TokenSession{UserID: 7, IssuedAt: issued}},
-			{TokenHash: "a", Session: &TokenSession{UserID: 7, IssuedAt: issued}},
+		list: []*tokenapi.UserTokenSession{
+			{TokenHash: "b", Session: &tokenapi.TokenSession{UserID: 7, IssuedAt: issued}},
+			{TokenHash: "a", Session: &tokenapi.TokenSession{UserID: 7, IssuedAt: issued}},
 		},
 	}
 	svc := NewService(NewUUIDGenerator(), store, Config{
@@ -488,7 +442,7 @@ func TestService_LoadErrorBadSnapshotAndTieSort(t *testing.T) {
 	}
 
 	store.loadErr = nil
-	store.session = &TokenSession{UserID: 0, IssuedAt: issued}
+	store.session = &tokenapi.TokenSession{UserID: 0, IssuedAt: issued}
 	if _, err := svc.Validate(context.Background(), "tok"); err == nil {
 		t.Fatal("非法会话快照应视为令牌无效")
 	}
@@ -510,27 +464,27 @@ func TestService_LoadErrorBadSnapshotAndTieSort(t *testing.T) {
 
 type scriptStore struct {
 	loadErr error
-	session *TokenSession
+	session *tokenapi.TokenSession
 	listErr error
-	list    []*UserTokenSession
+	list    []*tokenapi.UserTokenSession
 }
 
-func (s *scriptStore) Save(context.Context, string, string, *TokenSession, time.Duration) error {
+func (s *scriptStore) Save(context.Context, string, string, *tokenapi.TokenSession, time.Duration) error {
 	return nil
 }
 
-func (s *scriptStore) ReplaceUserSession(context.Context, string, string, *TokenSession, time.Duration) error {
+func (s *scriptStore) ReplaceUserSession(context.Context, string, string, *tokenapi.TokenSession, time.Duration) error {
 	return nil
 }
 
-func (s *scriptStore) Load(context.Context, string, string) (*TokenSession, error) {
+func (s *scriptStore) Load(context.Context, string, string) (*tokenapi.TokenSession, error) {
 	if s.loadErr != nil {
 		return nil, s.loadErr
 	}
 	return s.session, nil
 }
 
-func (s *scriptStore) ListByUserID(context.Context, string, int64) ([]*UserTokenSession, error) {
+func (s *scriptStore) ListByUserID(context.Context, string, int64) ([]*tokenapi.UserTokenSession, error) {
 	if s.listErr != nil {
 		return nil, s.listErr
 	}

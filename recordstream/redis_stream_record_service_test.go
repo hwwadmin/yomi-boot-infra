@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hwwadmin/yomi-boot-infra/httprecord"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/recordwire"
 	"github.com/hwwadmin/yomi-boot-infra/redisstream"
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 )
 
@@ -42,7 +42,7 @@ func TestRedisStreamHttpRecordService_Handle(t *testing.T) {
 			t.Fatalf("XRange: %v", err)
 		}
 		if len(msgs) > 0 {
-			raw, _ := msgs[0].Values[redisstream.PayloadField].(string)
+			raw, _ := msgs[0].Values[streamapi.PayloadField].(string)
 			payload = []byte(raw)
 			break
 		}
@@ -102,7 +102,7 @@ func TestRecordConsumerStartsAtOldestUnlessExplicitlyLatest(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 	}
-	if _, err := httprecord.StreamStart("invalid"); err == nil {
+	if _, err := StreamStart("invalid"); err == nil {
 		t.Fatal("非法起点应在启动前拒绝")
 	}
 }
@@ -157,11 +157,11 @@ func TestMapRecordHandlerResultToRedisStream(t *testing.T) {
 	cases := []struct {
 		name string
 		in   accesslog.Result
-		want redisstream.HandleResult
+		want streamapi.HandleResult
 	}{
-		{name: "ok", in: accesslog.HandleOK(), want: redisstream.HandleAck},
-		{name: "retry", in: accesslog.HandleRetry(), want: redisstream.HandleRetry},
-		{name: "drop", in: accesslog.HandleDrop(), want: redisstream.HandleDead},
+		{name: "ok", in: accesslog.HandleOK(), want: streamapi.HandleAck},
+		{name: "retry", in: accesslog.HandleRetry(), want: streamapi.HandleRetry},
+		{name: "drop", in: accesslog.HandleDrop(), want: streamapi.HandleDead},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -224,7 +224,7 @@ func TestRedisStreamRecordHandleBudget(t *testing.T) {
 
 func TestMapRecordHandlerResultToRedisStream_UnknownStatus(t *testing.T) {
 	unknown := accesslog.Result{Status: accesslog.Status(99)}
-	if got := mapRecordHandlerResultToRedisStream(unknown); got != redisstream.HandleDead {
+	if got := mapRecordHandlerResultToRedisStream(unknown); got != streamapi.HandleDead {
 		t.Fatalf("未知状态应记 Redis Stream 死信: %v", got)
 	}
 }
@@ -250,7 +250,7 @@ func TestStartRedisStreamRecordConsumer_RejectsBadArgs(t *testing.T) {
 
 type nopRedisConsumer struct{}
 
-func (nopRedisConsumer) Start(context.Context, string, redisstream.GroupConfig, redisstream.Handler) error {
+func (nopRedisConsumer) Start(context.Context, string, streamapi.GroupConfig, streamapi.Handler) error {
 	return nil
 }
 func (nopRedisConsumer) Stop(string) error { return nil }

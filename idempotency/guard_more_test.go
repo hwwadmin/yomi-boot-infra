@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/hwwadmin/yomi-boot-infra/database/dbtest"
-	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
@@ -25,69 +24,12 @@ func (s *stubRedis) OpsStr4Set(context.Context, string, string, time.Duration) e
 	return s.setErr
 }
 
-// OpsStr4SetNoTTL 按预设返回写入错误
-func (s *stubRedis) OpsStr4SetNoTTL(context.Context, string, string) error { return s.setErr }
-
-// OpsStr4SetJSON 空实现
-func (s *stubRedis) OpsStr4SetJSON(context.Context, string, any, time.Duration) error { return nil }
-
-// OpsStr4SetJSONNoTTL 空实现
-func (s *stubRedis) OpsStr4SetJSONNoTTL(context.Context, string, any) error { return nil }
-
 // OpsStr4Get 按预设返回读取错误，否则报告键不存在
 func (s *stubRedis) OpsStr4Get(context.Context, string) (string, bool, error) {
 	return "", false, s.getErr
 }
 
-// OpsStr4GetJSON 空实现
-func (s *stubRedis) OpsStr4GetJSON(context.Context, string, any) (bool, error) { return false, nil }
-
-// OpsHash4Set 空实现
-func (s *stubRedis) OpsHash4Set(context.Context, string, map[string]any, time.Duration) error {
-	return nil
-}
-
-// OpsHash4Get 空实现
-func (s *stubRedis) OpsHash4Get(context.Context, string, string) (string, bool, error) {
-	return "", false, nil
-}
-
-// OpsHash4GetAll 空实现
-func (s *stubRedis) OpsHash4GetAll(context.Context, string) (map[string]string, bool, error) {
-	return nil, false, nil
-}
-
-// OpsKey4Delete 空实现
-func (s *stubRedis) OpsKey4Delete(context.Context, ...string) error { return nil }
-
-// OpsKey4Exists 空实现
-func (s *stubRedis) OpsKey4Exists(context.Context, string) (bool, error) { return false, nil }
-
-// OpsKey4Expire 空实现
-func (s *stubRedis) OpsKey4Expire(context.Context, string, time.Duration) (bool, error) {
-	return false, nil
-}
-
-// OpsSet4Add 空实现
-func (s *stubRedis) OpsSet4Add(context.Context, string, ...string) error { return nil }
-
-// OpsSet4Remove 空实现
-func (s *stubRedis) OpsSet4Remove(context.Context, string, ...string) error { return nil }
-
-// OpsScript4Eval 空实现
-func (s *stubRedis) OpsScript4Eval(context.Context, string, []string, ...any) (any, error) {
-	return nil, nil
-}
-
-// OpsRateLimit4Allow 空实现
-func (s *stubRedis) OpsRateLimit4Allow(context.Context, string, int64, int64, time.Duration) (bool, error) {
-	return false, nil
-}
-
-// OpsSet4Members 空实现
-func (s *stubRedis) OpsSet4Members(context.Context, string) ([]string, error) { return nil, nil }
-
-var _ yomiredis.RedisService = (*stubRedis)(nil)
+var _ ResultCache = (*stubRedis)(nil)
 
 // errGen 固定返回错误的雪花 ID 生成器桩
 type errGen struct{}

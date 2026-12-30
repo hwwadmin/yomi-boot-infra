@@ -6,8 +6,10 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
 	locks "github.com/hwwadmin/yomi-boot-infra/distlock/contract"
-	cache "github.com/hwwadmin/yomi-boot-infra/redis/contract"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
+	"github.com/hwwadmin/yomi-boot-infra/redis"
 	redisplugin "github.com/hwwadmin/yomi-boot-infra/redis/plugin"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
@@ -19,8 +21,8 @@ func Definition() plugin.Definition {
 		if !c.EnabledOrDefault() {
 			return plugin.Disabled(redisplugin.SectionKey + ".enabled=false")
 		}
-		return plugin.Value(locks.Factory, []plugin.Port{cache.Client.Port()}, func(_ context.Context, s plugin.Scope) (distlock.DistLockFactory, error) {
-			return distlock.NewFactory(plugin.MustGet(s, cache.Client))
+		return plugin.Value(locks.Factory, []capability.Port{redis.Client.Port()}, func(_ context.Context, s plugin.Scope) (distlock.DistLockFactory, error) {
+			return redislock.NewFactory(plugin.MustGet(s, redis.Client))
 		}, nil)
 	}).ActivatedBy()
 }

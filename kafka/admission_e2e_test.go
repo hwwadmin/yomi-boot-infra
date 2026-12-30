@@ -9,7 +9,7 @@ import (
 
 	kg "github.com/segmentio/kafka-go"
 
-	"github.com/hwwadmin/yomi-boot-infra/kafka"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot-infra/kafka/kafkatest"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -35,7 +35,7 @@ func TestManagedKafkaPauseBeforeRetry(t *testing.T) {
 	var calls atomic.Int32
 	var r *app.Runtime
 	paused := make(chan struct{})
-	consumer := &managedConsumer{connection: broker.ConsumerManagerConfig(), config: cfg, handler: func(_ context.Context, msg kafka.Message) kafka.ConsumeResult {
+	consumer := &managedConsumer{connection: broker.ConsumerManagerConfig(), config: cfg, handler: func(_ context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		if msg.Offset != 0 {
 			t.Errorf("unexpected offset %d", msg.Offset)
 		}
@@ -45,14 +45,14 @@ func TestManagedKafkaPauseBeforeRetry(t *testing.T) {
 				time.Sleep(time.Millisecond)
 			}
 			close(paused)
-			return kafka.ConsumeRetry
+			return kafkaapi.ConsumeRetry
 		}
 		if !r.Snapshot().Admitting {
 			t.Error("retried during pause")
-			return kafka.ConsumeRetry
+			return kafkaapi.ConsumeRetry
 		}
 		r.RequestStop(nil)
-		return kafka.ConsumeOK
+		return kafkaapi.ConsumeOK
 	}}
 	b := app.New(app.Options{HealthPolicies: map[string]app.HealthPolicy{"dep": app.Critical}, HealthInterval: 10 * time.Millisecond, PauseOnCriticalFailure: true})
 	if err := b.Use(plugin.Fixed("dep", plugin.Spec{Enabled: true, New: func() plugin.Unit { return dep }}), plugin.Fixed("consumer", plugin.Spec{Enabled: true, Entry: plugin.Worker, New: func() plugin.Unit { return consumer }})); err != nil {

@@ -16,6 +16,7 @@ import (
 	ids "github.com/hwwadmin/yomi-boot-infra/snowflake/contract"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/boot"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
 )
@@ -78,7 +79,7 @@ func TestStandardReplacementAndBindFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	var result int64
-	if err := b.Use(web.Wire([]plugin.Port{ids.Primary.Port()}, func(_ context.Context, s plugin.Scope) (web.Routing, error) {
+	if err := b.Use(web.Wire([]capability.Port{ids.Primary.Port()}, func(_ context.Context, s plugin.Scope) (web.Routing, error) {
 		id, err := plugin.MustGet(s, ids.Primary).NextID()
 		result = id
 		return web.Routing{}, err

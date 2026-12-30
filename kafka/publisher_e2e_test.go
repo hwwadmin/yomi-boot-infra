@@ -13,6 +13,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/hwwadmin/yomi-boot-infra/kafka"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot-infra/kafka/kafkatest"
 )
 
@@ -58,11 +59,11 @@ func TestPublisherPublishE2E(t *testing.T) {
 	publisher := kafkatest.NewPublisher(t, broker)
 	ctx := context.Background()
 
-	if err := publisher.Publish(ctx, kafka.PublishRequest{
+	if err := publisher.Publish(ctx, kafkaapi.PublishRequest{
 		Topic: "e2e-publish",
 		Key:   []byte("k1"),
 		Value: []byte("v1"),
-		Headers: []kafka.Header{
+		Headers: []kafkaapi.Header{
 			{Key: "trace", Value: []byte("t1")},
 		},
 	}); err != nil {
@@ -98,7 +99,7 @@ func TestPublisherPublishBatchE2E(t *testing.T) {
 	broker := kafkatest.NewMockBroker(t, kafkatest.SeedTopics(1, "e2e-batch"))
 	publisher := kafkatest.NewPublisher(t, broker)
 
-	if err := publisher.PublishBatch(context.Background(), []kafka.PublishRequest{
+	if err := publisher.PublishBatch(context.Background(), []kafkaapi.PublishRequest{
 		{Topic: "e2e-batch", Value: []byte("m1")},
 		{Topic: "e2e-batch", Value: []byte("m2")},
 		{Topic: "e2e-batch", Value: []byte("m3")},
@@ -120,13 +121,13 @@ func TestPublisherPublishInvalidRequests(t *testing.T) {
 	publisher := kafkatest.NewPublisher(t, broker)
 	ctx := context.Background()
 
-	if err := publisher.Publish(ctx, kafka.PublishRequest{Topic: "", Value: []byte("v")}); err == nil {
+	if err := publisher.Publish(ctx, kafkaapi.PublishRequest{Topic: "", Value: []byte("v")}); err == nil {
 		t.Fatal("空 topic 应返回错误")
 	}
-	if err := publisher.Publish(ctx, kafka.PublishRequest{Topic: "e2e-invalid", Value: nil}); err == nil {
+	if err := publisher.Publish(ctx, kafkaapi.PublishRequest{Topic: "e2e-invalid", Value: nil}); err == nil {
 		t.Fatal("空消息体应返回错误")
 	}
-	err := publisher.PublishBatch(ctx, []kafka.PublishRequest{
+	err := publisher.PublishBatch(ctx, []kafkaapi.PublishRequest{
 		{Topic: "e2e-invalid", Value: []byte("v")},
 		{Topic: "e2e-invalid", Value: nil},
 	})
@@ -141,7 +142,7 @@ func TestPublisherPublishAsyncE2E(t *testing.T) {
 	publisher := kafkatest.NewPublisher(t, broker)
 	ctx := context.Background()
 
-	if err := publisher.PublishAsync(ctx, kafka.PublishRequest{
+	if err := publisher.PublishAsync(ctx, kafkaapi.PublishRequest{
 		Topic: "e2e-async", Key: []byte("ak"), Value: []byte("av"),
 	}); err != nil {
 		t.Fatalf("异步发布失败: %v", err)
@@ -149,7 +150,7 @@ func TestPublisherPublishAsyncE2E(t *testing.T) {
 	if err := publisher.PublishJSONAsync(ctx, "e2e-async", "jk", map[string]string{"a": "1"}); err != nil {
 		t.Fatalf("异步 JSON 发布失败: %v", err)
 	}
-	if err := publisher.PublishBatchAsync(ctx, []kafka.PublishRequest{
+	if err := publisher.PublishBatchAsync(ctx, []kafkaapi.PublishRequest{
 		{Topic: "e2e-async", Value: []byte("b1")},
 		{Topic: "e2e-async", Value: []byte("b2")},
 	}); err != nil {
@@ -242,7 +243,7 @@ func TestPublisherSameKeySamePartition(t *testing.T) {
 		context.Background(),
 		"key-partition",
 		broker.ConsumerConfig([]string{topic}, "group-key-partition"),
-		collector.handle(kafka.AckOK()),
+		collector.handle(kafkaapi.AckOK()),
 	); err != nil {
 		t.Fatalf("启动消费者失败: %v", err)
 	}
@@ -250,7 +251,7 @@ func TestPublisherSameKeySamePartition(t *testing.T) {
 	keys := []string{"alpha", "beta", "alpha", "gamma", "beta", "alpha"}
 	ctx := context.Background()
 	for i, key := range keys {
-		if err := publisher.Publish(ctx, kafka.PublishRequest{
+		if err := publisher.Publish(ctx, kafkaapi.PublishRequest{
 			Topic: topic,
 			Key:   []byte(key),
 			Value: []byte(fmt.Sprintf("%s-%d", key, i)),
@@ -284,9 +285,9 @@ func TestPublisherKeepsSnapshotAfterTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = p.Close() }()
-	req := kafka.PublishRequest{
+	req := kafkaapi.PublishRequest{
 		Topic: topic, Key: []byte("key-A"), Value: []byte("value-A"),
-		Headers: []kafka.Header{{Key: "record", Value: []byte("header-A")}},
+		Headers: []kafkaapi.Header{{Key: "record", Value: []byte("header-A")}},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

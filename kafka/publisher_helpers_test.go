@@ -10,6 +10,8 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 )
 
 // TestEffectiveBatchSize 验证批量条数默认值
@@ -74,7 +76,7 @@ func TestToKafkaHeaders(t *testing.T) {
 	if got := toKafkaHeaders(nil); got != nil {
 		t.Fatalf("空消息头应返回 nil，实际 %v", got)
 	}
-	got := toKafkaHeaders([]Header{{Key: "trace", Value: []byte("abc")}})
+	got := toKafkaHeaders([]kafkaapi.Header{{Key: "trace", Value: []byte("abc")}})
 	if len(got) != 1 || got[0].Key != "trace" || string(got[0].Value) != "abc" {
 		t.Fatalf("消息头转换不符: %+v", got)
 	}
@@ -82,11 +84,11 @@ func TestToKafkaHeaders(t *testing.T) {
 
 // TestToKafkaMessage 验证发布请求到 kafka-go 消息的映射
 func TestToKafkaMessage(t *testing.T) {
-	req := PublishRequest{
+	req := kafkaapi.PublishRequest{
 		Topic: "orders",
 		Key:   []byte("k1"),
 		Value: []byte("v1"),
-		Headers: []Header{
+		Headers: []kafkaapi.Header{
 			{Key: "h1", Value: []byte("hv1")},
 		},
 	}
@@ -98,7 +100,7 @@ func TestToKafkaMessage(t *testing.T) {
 		t.Fatalf("消息头映射不符: %+v", msg.Headers)
 	}
 
-	empty := toKafkaMessage(PublishRequest{Topic: "t", Value: []byte("v")})
+	empty := toKafkaMessage(kafkaapi.PublishRequest{Topic: "t", Value: []byte("v")})
 	if empty.Headers != nil {
 		t.Fatalf("无消息头时 Headers 应为 nil，实际 %v", empty.Headers)
 	}
@@ -106,13 +108,13 @@ func TestToKafkaMessage(t *testing.T) {
 
 // TestValidatePublishRequest 验证发布请求参数校验
 func TestValidatePublishRequest(t *testing.T) {
-	if err := validatePublishRequest(PublishRequest{Topic: "", Value: []byte("v")}); err == nil {
+	if err := validatePublishRequest(kafkaapi.PublishRequest{Topic: "", Value: []byte("v")}); err == nil {
 		t.Fatal("空 topic 应返回错误")
 	}
-	if err := validatePublishRequest(PublishRequest{Topic: "t", Value: nil}); err == nil {
+	if err := validatePublishRequest(kafkaapi.PublishRequest{Topic: "t", Value: nil}); err == nil {
 		t.Fatal("空消息体应返回错误")
 	}
-	if err := validatePublishRequest(PublishRequest{Topic: "t", Value: []byte("v")}); err != nil {
+	if err := validatePublishRequest(kafkaapi.PublishRequest{Topic: "t", Value: []byte("v")}); err != nil {
 		t.Fatalf("合法请求不应报错: %v", err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	records "github.com/hwwadmin/yomi-boot-infra/httprecord/contract"
 	"github.com/hwwadmin/yomi-boot/boot/base"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/traceid"
 )
@@ -20,8 +21,8 @@ type Subscription struct {
 }
 
 // Subscriber 只依赖订阅端、业务回调及应用名。
-func Subscriber[T any](key plugin.Key[T], cfg httprecord.ConsumerConfig, bind func(T, Subscription) plugin.StartFunc) plugin.Spec {
-	return plugin.JobSpec([]plugin.Port{key.Port(), records.Handler.Port(), base.App.Port()}, func(s plugin.Scope) plugin.StartFunc {
+func Subscriber[T any](key capability.Key[T], cfg httprecord.ConsumerConfig, bind func(T, Subscription) plugin.StartFunc) plugin.Spec {
+	return plugin.JobSpec([]capability.Port{key.Port(), records.Handler.Port(), base.App.Port()}, func(s plugin.Scope) plugin.StartFunc {
 		name := plugin.MustGet(s, base.App).Name()
 		return bind(plugin.MustGet(s, key), Subscription{
 			AppName: name,

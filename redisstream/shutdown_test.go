@@ -9,6 +9,7 @@ import (
 	"time"
 
 	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -30,7 +31,10 @@ func TestIdleReadReleasedBeforeRuntimeReturns(t *testing.T) {
 			}
 			defer func() { _ = c.Close() }()
 			var calls atomic.Int32
-			w := &streamWorker{Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}, manager: c.Consumer, handler: func(context.Context, Entry) HandleResult { calls.Add(1); return HandleAck }}
+			w := &streamWorker{Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}, manager: c.Consumer, handler: func(context.Context, streamapi.Entry) streamapi.HandleResult {
+				calls.Add(1)
+				return streamapi.HandleAck
+			}}
 			b := app.New(app.Options{ShutdownTimeout: 600 * time.Millisecond})
 			if err = b.Use(plugin.Fixed("reader", plugin.Spec{Enabled: true, Entry: plugin.Worker, New: func() plugin.Unit { return w }})); err != nil {
 				t.Fatal(err)

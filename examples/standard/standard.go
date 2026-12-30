@@ -5,7 +5,7 @@ import (
 	dbplugin "github.com/hwwadmin/yomi-boot-infra/database/plugin"
 	lockplugin "github.com/hwwadmin/yomi-boot-infra/distlock/plugin"
 	eventplugin "github.com/hwwadmin/yomi-boot-infra/event/plugin"
-	"github.com/hwwadmin/yomi-boot-infra/eventkafka"
+	eventkafkaplugin "github.com/hwwadmin/yomi-boot-infra/eventkafka/plugin"
 	httprecordplugin "github.com/hwwadmin/yomi-boot-infra/httprecord/plugin"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/recordhttp"
 	idempotencyplugin "github.com/hwwadmin/yomi-boot-infra/idempotency/plugin"
@@ -18,11 +18,12 @@ import (
 	redisplugin "github.com/hwwadmin/yomi-boot-infra/redis/plugin"
 	redisstreamplugin "github.com/hwwadmin/yomi-boot-infra/redisstream/plugin"
 	snowflakeplugin "github.com/hwwadmin/yomi-boot-infra/snowflake/plugin"
-	"github.com/hwwadmin/yomi-boot-infra/token"
+	tokenapi "github.com/hwwadmin/yomi-boot-infra/token/contract"
 	tokenplugin "github.com/hwwadmin/yomi-boot-infra/token/plugin"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/boot"
 	"github.com/hwwadmin/yomi-boot/boot/base"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
 )
@@ -57,7 +58,7 @@ func New(opts app.Options) (*app.Builder, error) {
 		lockplugin.Definition(),
 		redisratelimitplugin.Definition(),
 		kafkaplugin.PublisherDefinition(),
-		eventkafka.EventTransportDefinition(),
+		eventkafkaplugin.Definition(),
 		kafkaplugin.ConsumerDefinition(),
 		redisstreamplugin.PublisherDefinition(),
 		redisstreamplugin.ConsumerDefinition(),
@@ -72,9 +73,9 @@ func New(opts app.Options) (*app.Builder, error) {
 	}
 	services = append(services, httprecordplugin.Definitions(kafkarecord.Backend(), streamrecord.Backend())...)
 	for n := range services {
-		services[n].Context = []plugin.Key[plugin.ContextBinder]{base.Log}
+		services[n].Context = []capability.Key[capability.ContextBinder]{base.Log}
 	}
-	services = append(services, recordhttp.Definition(token.SessionIdentity), tokenplugin.Middleware(nil))
+	services = append(services, recordhttp.Definition(tokenapi.SessionIdentity), tokenplugin.Middleware(nil))
 	if err = b.Use(services...); err != nil {
 		return nil, err
 	}

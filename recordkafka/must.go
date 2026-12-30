@@ -6,15 +6,16 @@ package recordkafka
 import (
 	"context"
 
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
+
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
-	yomikafka "github.com/hwwadmin/yomi-boot-infra/kafka"
 	"github.com/hwwadmin/yomi-boot/logger"
 )
 
 // MustStartKafkaRecordConsumer 启动 HTTP 访问记录 Kafka 消费者，失败时 log + panic
 func MustStartKafkaRecordConsumer(
 	parentCtx context.Context,
-	consumer yomikafka.ConsumerService,
+	consumer kafkaapi.ConsumerStarter,
 	id string,
 	cfg KafkaRecordConsumerConfig,
 	handler accesslog.Handler,

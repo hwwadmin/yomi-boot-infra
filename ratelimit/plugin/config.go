@@ -3,6 +3,7 @@ package redisratelimitplugin
 import (
 	redisratelimit "github.com/hwwadmin/yomi-boot-infra/ratelimit"
 	ratelimit "github.com/hwwadmin/yomi-boot-infra/ratelimit/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/config"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -47,6 +48,6 @@ func ConfigSection() config.Section {
 		if !c.EnabledOrDefault() {
 			return nil
 		}
-		return []plugin.Role{{Switch: "enabled", Provides: []plugin.Port{ratelimit.Limit.Port(), ratelimit.Enforced.Port()}}}
+		return []plugin.Role{{Switch: "enabled", Provides: []capability.Port{ratelimit.Limit.Port(), ratelimit.Enforced.Port()}}}
 	})
 }

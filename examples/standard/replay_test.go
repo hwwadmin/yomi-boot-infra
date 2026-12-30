@@ -10,10 +10,11 @@ import (
 
 	events "github.com/hwwadmin/yomi-boot-infra/eventapi/contract"
 	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
-	"github.com/hwwadmin/yomi-boot-infra/eventkafka"
+	eventkafkaplugin "github.com/hwwadmin/yomi-boot-infra/eventkafka/plugin"
 	broker "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	kafkaplugin "github.com/hwwadmin/yomi-boot-infra/kafka/plugin"
 	"github.com/hwwadmin/yomi-boot/app"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
 )
@@ -89,7 +90,7 @@ kafka: {publisher_enabled: true, brokers: ["127.0.0.1:9092"], required_acks: 0, 
 event: {outbox_dispatch_enabled: true, inbox_scheduler_enabled: true, inbox_replay: required}
 `
 	b := standard(t, 8082, cfg+eventResources)
-	if err := b.Remove(eventkafka.EventTransportName); err != nil {
+	if err := b.Remove(eventkafkaplugin.Name); err != nil {
 		t.Fatal(err)
 	}
 	replacement := plugin.Fixed("custom-transport", plugin.Value(events.Confirmed, nil, func(context.Context, plugin.Scope) (wire.Transport, error) { panic("dry run") }, nil))
@@ -140,7 +141,7 @@ func TestAutoReplayRejectsIncompatibleTransport(t *testing.T) {
 		t.Run(fmt.Sprintf("cleanup=%t", cleanup), func(t *testing.T) {
 			cfg := fmt.Sprintf("event: {inbox_scheduler_enabled: true, inbox_cleanup_enabled: %t}\n", cleanup)
 			b := standard(t, 8082, "snowflake: {worker_id: 1}\n"+eventResources+cfg)
-			wrong := plugin.Define[string](events.Confirmed.Port().Name())
+			wrong := capability.Define[string](events.Confirmed.Port().Name())
 			source := plugin.Fixed("other", plugin.Value(wrong, nil, func(context.Context, plugin.Scope) (string, error) {
 				panic("dry run")
 			}, nil))
@@ -158,21 +159,21 @@ func TestAutoReplayRejectsIncompatibleTransport(t *testing.T) {
 }
 
 func TestSchedulerRoleSurvivesPruning(t *testing.T) {
-	absent := plugin.Define[string]("other").Port()
-	replay := []plugin.Port{events.Transport.Port(), events.Confirmed.Port()}
+	absent := capability.Define[string]("other").Port()
+	replay := []capability.Port{events.Transport.Port(), events.Confirmed.Port()}
 	for _, tc := range []struct {
 		name, flags string
-		guard       []plugin.Port
+		guard       []capability.Port
 		want        error
 	}{
-		{"dispatch", "outbox_dispatch_enabled: true", []plugin.Port{absent}, app.ErrConfig},
+		{"dispatch", "outbox_dispatch_enabled: true", []capability.Port{absent}, app.ErrConfig},
 		{"required", "inbox_scheduler_enabled: true, inbox_replay: required", replay, app.ErrConfig},
 		{"cleanup", "inbox_scheduler_enabled: true, inbox_cleanup_enabled: true", replay, app.ErrConfig},
 		{"both", "outbox_dispatch_enabled: true, inbox_scheduler_enabled: true", replay, app.ErrConfig},
-		{"unrelated guard", "inbox_scheduler_enabled: true", []plugin.Port{absent}, app.ErrConfig},
+		{"unrelated guard", "inbox_scheduler_enabled: true", []capability.Port{absent}, app.ErrConfig},
 		{"partial guard", "inbox_scheduler_enabled: true", replay[:1], app.ErrConfig},
 		{"auto", "inbox_scheduler_enabled: true", replay, nil},
-		{"active", "outbox_dispatch_enabled: true", []plugin.Port{web.Routes.Port()}, nil},
+		{"active", "outbox_dispatch_enabled: true", []capability.Port{web.Routes.Port()}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := standard(t, 8082, "snowflake: {worker_id: 1}\nevent: {"+tc.flags+"}\n")

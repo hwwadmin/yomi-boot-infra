@@ -10,6 +10,7 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot/metrics/meter"
 )
 
@@ -18,25 +19,25 @@ func TestInvokeConsumeHandler(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	msg := Message{Topic: "orders", Partition: 1, Offset: 42}
+	msg := kafkaapi.Message{Topic: "orders", Partition: 1, Offset: 42}
 
 	t.Run("normal handler", func(t *testing.T) {
 		t.Parallel()
-		got := invokeConsumeHandler(ctx, func(_ context.Context, _ Message) ConsumeResult {
-			return AckOK()
+		got := invokeConsumeHandler(ctx, func(_ context.Context, _ kafkaapi.Message) kafkaapi.ConsumeResult {
+			return kafkaapi.AckOK()
 		}, msg)
-		if got != AckOK() {
-			t.Fatalf("got %+v, want %+v", got, AckOK())
+		if got != kafkaapi.AckOK() {
+			t.Fatalf("got %+v, want %+v", got, kafkaapi.AckOK())
 		}
 	})
 
 	t.Run("handler panic returns retry", func(t *testing.T) {
 		t.Parallel()
-		got := invokeConsumeHandler(ctx, func(_ context.Context, _ Message) ConsumeResult {
+		got := invokeConsumeHandler(ctx, func(_ context.Context, _ kafkaapi.Message) kafkaapi.ConsumeResult {
 			panic("handler boom")
 		}, msg)
-		if got != Retry() {
-			t.Fatalf("got %+v, want %+v", got, Retry())
+		if got != kafkaapi.Retry() {
+			t.Fatalf("got %+v, want %+v", got, kafkaapi.Retry())
 		}
 	})
 }
@@ -45,17 +46,17 @@ func TestInvokeConsumeHandler(t *testing.T) {
 func TestConsumeResultHelpers(t *testing.T) {
 	t.Parallel()
 
-	if got := AckOK(); got != ConsumeOK {
+	if got := kafkaapi.AckOK(); got != kafkaapi.ConsumeOK {
 		t.Fatalf("AckOK() = %s", got)
 	}
-	if got := Retry(); got != ConsumeRetry {
+	if got := kafkaapi.Retry(); got != kafkaapi.ConsumeRetry {
 		t.Fatalf("Retry() = %s", got)
 	}
-	if got := AckDrop(); got != ConsumeDrop {
+	if got := kafkaapi.AckDrop(); got != kafkaapi.ConsumeDrop {
 		t.Fatalf("AckDrop() = %s", got)
 	}
-	var zero ConsumeResult
-	if zero != ConsumeRetry {
+	var zero kafkaapi.ConsumeResult
+	if zero != kafkaapi.ConsumeRetry {
 		t.Fatalf("零值 = %s，期望 retry", zero)
 	}
 }
@@ -107,7 +108,7 @@ func TestEffectiveMaxHandlerRetries(t *testing.T) {
 
 	t.Run("default unlimited", func(t *testing.T) {
 		t.Parallel()
-		got, err := effectiveMaxHandlerRetries(ConsumerConfig{})
+		got, err := effectiveMaxHandlerRetries(kafkaapi.ConsumerConfig{})
 		if err != nil {
 			t.Fatalf("effectiveMaxHandlerRetries: %v", err)
 		}
@@ -130,7 +131,7 @@ func TestEffectiveMaxHandlerRetries(t *testing.T) {
 			t.Run("", func(t *testing.T) {
 				t.Parallel()
 				value := tc.value
-				got, err := effectiveMaxHandlerRetries(ConsumerConfig{MaxHandlerRetries: &value})
+				got, err := effectiveMaxHandlerRetries(kafkaapi.ConsumerConfig{MaxHandlerRetries: &value})
 				if err != nil {
 					t.Fatalf("effectiveMaxHandlerRetries: %v", err)
 				}
@@ -144,7 +145,7 @@ func TestEffectiveMaxHandlerRetries(t *testing.T) {
 	t.Run("invalid value", func(t *testing.T) {
 		t.Parallel()
 		value := -2
-		_, err := effectiveMaxHandlerRetries(ConsumerConfig{MaxHandlerRetries: &value})
+		_, err := effectiveMaxHandlerRetries(kafkaapi.ConsumerConfig{MaxHandlerRetries: &value})
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -155,7 +156,7 @@ func TestEffectiveMaxHandlerRetries(t *testing.T) {
 func TestBuildReaderConfigMinMaxBytes(t *testing.T) {
 	t.Parallel()
 
-	baseCfg := ConsumerConfig{Topics: []string{"orders"}, GroupID: "order-group"}
+	baseCfg := kafkaapi.ConsumerConfig{Topics: []string{"orders"}, GroupID: "order-group"}
 
 	t.Run("manager defaults invalid", func(t *testing.T) {
 		t.Parallel()
@@ -193,7 +194,7 @@ func TestBuildReaderConfigStartOffset(t *testing.T) {
 	t.Parallel()
 
 	runtimeCfg := consumerRuntime{minBytes: 1, maxBytes: 10e6, startOffset: kafkago.LastOffset}
-	baseCfg := ConsumerConfig{Topics: []string{"orders"}, GroupID: "order-group"}
+	baseCfg := kafkaapi.ConsumerConfig{Topics: []string{"orders"}, GroupID: "order-group"}
 
 	t.Run("plain offset returns error", func(t *testing.T) {
 		t.Parallel()
@@ -308,7 +309,7 @@ func (r *scriptedReader) Close() error { return nil }
 
 // TestDropLogFollowsCommit 验证丢弃日志在提交成功之后，提交失败时不报已丢弃
 func TestDropLogFollowsCommit(t *testing.T) {
-	msg := Message{Topic: "orders", Partition: 1, Offset: 7}
+	msg := kafkaapi.Message{Topic: "orders", Partition: 1, Offset: 7}
 	kafkaMsg := kafkago.Message{Topic: msg.Topic, Partition: msg.Partition, Offset: msg.Offset}
 
 	var order []string
@@ -321,8 +322,8 @@ func TestDropLogFollowsCommit(t *testing.T) {
 		order = nil
 		reader := &scriptedReader{onCommit: func() { order = append(order, "commit") }}
 		c := &consumer{reader: reader, maxHandlerRetries: -1}
-		err := c.processMessageWithRetry(context.Background(), func(context.Context, Message) ConsumeResult {
-			return AckDrop()
+		err := c.processMessageWithRetry(context.Background(), func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult {
+			return kafkaapi.AckDrop()
 		}, msg, kafkaMsg)
 		if err != nil {
 			t.Fatalf("提交成功应返回 nil: %v", err)
@@ -336,8 +337,8 @@ func TestDropLogFollowsCommit(t *testing.T) {
 		order = nil
 		reader := &scriptedReader{onCommit: func() { order = append(order, "commit") }}
 		c := &consumer{reader: reader, maxHandlerRetries: 0}
-		err := c.processMessageWithRetry(context.Background(), func(context.Context, Message) ConsumeResult {
-			return Retry()
+		err := c.processMessageWithRetry(context.Background(), func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult {
+			return kafkaapi.Retry()
 		}, msg, kafkaMsg)
 		if err != nil {
 			t.Fatalf("提交成功应返回 nil: %v", err)
@@ -353,8 +354,8 @@ func TestDropLogFollowsCommit(t *testing.T) {
 		c := &consumer{reader: reader, maxHandlerRetries: -1}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		err := c.processMessageWithRetry(ctx, func(context.Context, Message) ConsumeResult {
-			return ConsumeResult(99)
+		err := c.processMessageWithRetry(ctx, func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult {
+			return kafkaapi.ConsumeResult(99)
 		}, msg, kafkaMsg)
 		if err == nil {
 			t.Fatal("未知结果应按重试等待，上下文取消后返回错误")
@@ -373,8 +374,8 @@ func TestDropLogFollowsCommit(t *testing.T) {
 			onCommit:  func() { order = append(order, "commit") },
 		}
 		c := &consumer{reader: reader, maxHandlerRetries: 0}
-		err := c.processMessageWithRetry(ctx, func(context.Context, Message) ConsumeResult {
-			return AckDrop()
+		err := c.processMessageWithRetry(ctx, func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult {
+			return kafkaapi.AckDrop()
 		}, msg, kafkaMsg)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("提交失败应返回上下文错误: %v", err)
@@ -390,8 +391,8 @@ func joinOrder(order []string) string {
 }
 
 func TestConsumerHelpers_Edges(t *testing.T) {
-	if ConsumeOK.String() != "ok" {
-		t.Fatalf("成功结果名称 = %s", ConsumeOK.String())
+	if kafkaapi.ConsumeOK.String() != "ok" {
+		t.Fatalf("成功结果名称 = %s", kafkaapi.ConsumeOK.String())
 	}
 	if got := nextRetryDelay(consumerRetryMaxDelay); got <= 0 {
 		t.Fatalf("退避应仍为正数: %s", got)
@@ -422,7 +423,7 @@ func TestCloseReservesManagerBeforeWaiting(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := func() error {
-		return m.Start(context.Background(), "late", ConsumerConfig{}, func(context.Context, Message) ConsumeResult { return AckOK() })
+		return m.Start(context.Background(), "late", kafkaapi.ConsumerConfig{}, func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult { return kafkaapi.AckOK() })
 	}
 	if err := start(); err == nil || errors.Is(err, ErrConsumerManagerClosed) {
 		t.Fatalf("StopAll 后应仍可校验配置: %v", err)
@@ -449,7 +450,7 @@ func TestRetryRestoresOriginalBytes(t *testing.T) {
 		raw := kafkago.Message{Topic: "orders", Key: []byte("order"), Value: []byte("abc"), Headers: []kafkago.Header{{Key: "site", Value: []byte("one")}}}
 		calls, commits := 0, 0
 		c := &consumer{reader: &scriptedReader{onCommit: func() { commits++ }}, maxHandlerRetries: 1}
-		err := c.processMessageWithRetry(context.Background(), func(_ context.Context, m Message) ConsumeResult {
+		err := c.processMessageWithRetry(context.Background(), func(_ context.Context, m kafkaapi.Message) kafkaapi.ConsumeResult {
 			calls++
 			if string(m.Key) != "order" || string(m.Value) != "abc" || m.Headers[0].Key != "site" || string(m.Headers[0].Value) != "one" {
 				t.Fatalf("第 %d 次收到被改写的消息: %+v", calls, m)
@@ -459,9 +460,9 @@ func TestRetryRestoresOriginalBytes(t *testing.T) {
 				m.Value[0] = 'X'
 				m.Headers[0].Key = "different"
 				m.Headers[0].Value[0] = 'Z'
-				return Retry()
+				return kafkaapi.Retry()
 			}
-			return AckOK()
+			return kafkaapi.AckOK()
 		}, fromKafkaMessage(raw), raw)
 		if err != nil || calls != 2 || commits != 1 {
 			t.Fatalf("attempts=%d commits=%d err=%v", calls, commits, err)
@@ -546,9 +547,9 @@ func TestReaderTimeoutRetriesSameOperationWhileParentActive(t *testing.T) {
 		defer cancel()
 		r := &transientTimeoutReader{cancel: cancel}
 		c := &consumer{reader: r}
-		err := c.run(ctx, func(context.Context, Message) ConsumeResult {
+		err := c.run(ctx, func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult {
 			r.steps = append(r.steps, "handle")
-			return AckOK()
+			return kafkaapi.AckOK()
 		})
 		if !errors.Is(err, context.Canceled) || strings.Join(r.steps, ",") != "fetch,fetch,handle,commit,commit,fetch" {
 			t.Fatalf("局部超时应重试同一操作，不能提前退出、跳读或重新处理: %v %v", r.steps, err)
@@ -560,13 +561,13 @@ func TestKafkaRetryMetric(t *testing.T) {
 	var m meter.Meter
 	c := &consumer{reader: &scriptedReader{onCommit: func() {}}, maxHandlerRetries: 1}
 	calls := 0
-	err := c.processMessageWithRetry(m.Bind(t.Context()), func(context.Context, Message) ConsumeResult {
+	err := c.processMessageWithRetry(m.Bind(t.Context()), func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult {
 		calls++
 		if calls == 1 {
-			return Retry()
+			return kafkaapi.Retry()
 		}
-		return AckOK()
-	}, Message{}, kafkago.Message{})
+		return kafkaapi.AckOK()
+	}, kafkaapi.Message{}, kafkago.Message{})
 	if err != nil || calls != 2 || m.Snapshot()["kafka_retries_total"].Value != 1 {
 		t.Fatalf("attempts=%d stats=%+v err=%v", calls, m.Snapshot(), err)
 	}

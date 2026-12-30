@@ -3,6 +3,7 @@ package eventplugin
 import (
 	"github.com/hwwadmin/yomi-boot-infra/event"
 	events "github.com/hwwadmin/yomi-boot-infra/eventapi/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/config"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -118,9 +119,9 @@ func (c BootConfig) Validate() error {
 	return nil
 }
 
-func (c BootConfig) replayGuard() []plugin.Port {
+func (c BootConfig) replayGuard() []capability.Port {
 	if c.InboxSchedulerEnabled && !c.OutboxDispatchEnabled && !c.InboxCleanupEnabled && (c.InboxReplay == "" || c.InboxReplay == event.ReplayAuto) {
-		return []plugin.Port{events.Confirmed.Port(), events.Transport.Port()}
+		return []capability.Port{events.Confirmed.Port(), events.Transport.Port()}
 	}
 	return nil
 }
@@ -130,10 +131,10 @@ func ConfigSection() config.Section {
 	return plugin.SettingsFor(SectionKey, func(c BootConfig) []plugin.Role {
 		var roles []plugin.Role
 		if c.PublisherEnabled {
-			roles = append(roles, plugin.Role{Switch: "publisher_enabled", Provides: []plugin.Port{events.Publisher.Port()}})
+			roles = append(roles, plugin.Role{Switch: "publisher_enabled", Provides: []capability.Port{events.Publisher.Port()}})
 		}
 		if c.ReceiverEnabled {
-			roles = append(roles, plugin.Role{Switch: "receiver_enabled", Provides: []plugin.Port{events.Receiver.Port()}})
+			roles = append(roles, plugin.Role{Switch: "receiver_enabled", Provides: []capability.Port{events.Receiver.Port()}})
 		}
 		if c.OutboxDispatchEnabled {
 			roles = append(roles, plugin.Role{Switch: "outbox_dispatch_enabled", Entry: plugin.Worker})

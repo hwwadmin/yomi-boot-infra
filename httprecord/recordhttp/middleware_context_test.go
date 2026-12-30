@@ -13,13 +13,10 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/httprecord"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
-	"github.com/hwwadmin/yomi-boot-infra/token"
 	"github.com/hwwadmin/yomi-boot/appctx"
-	"github.com/hwwadmin/yomi-boot/logger"
 	"github.com/hwwadmin/yomi-boot/traceid"
 	"github.com/hwwadmin/yomi-boot/web/httptestutil"
 	"github.com/hwwadmin/yomi-boot/web/middleware"
-	"github.com/hwwadmin/yomi-boot/web/middleware/httplog"
 	"github.com/hwwadmin/yomi-boot/web/middleware/httptrace"
 	"github.com/hwwadmin/yomi-boot/web/router"
 )
@@ -58,43 +55,5 @@ func TestMiddlewareHandleContextAlive(t *testing.T) {
 	}
 	if svc.traceID == "" {
 		t.Fatal("Handle 收到的 ctx 缺少 traceparent")
-	}
-}
-
-type testAuth struct{ token.TokenService }
-
-func (testAuth) Validate(context.Context, string) (*token.TokenSession, error) {
-	return &token.TokenSession{UserID: 482}, nil
-}
-
-type orderAPI struct{}
-
-func (orderAPI) Routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, r.PathValue("id"))
-	})
-}
-
-func TestRecordSeesAuthenticatedRouteWithoutMutatingCaller(t *testing.T) {
-	svc := &recorderService{}
-	h, err := router.NewRouter("/api", []router.Registrar{orderAPI{}}, []router.Middleware{
-		Middleware(svc, httprecord.Config{MiddlewareEnabled: true, RecordResponseBody: true}, stubApp{}, nil, token.SessionIdentity),
-		httplog.Middleware(logger.AccessConfig{}),
-		middleware.Guard(router.Config{WriteTimeoutSeconds: 10}),
-		token.Middleware(testAuth{}, token.Config{MiddlewareEnabled: true}),
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest("GET", "/api/orders/36", nil)
-	req.Header.Set("Authorization", "Bearer test")
-	out := httptest.NewRecorder()
-	h.ServeHTTP(out, req)
-	records := svc.snapshot()
-	if len(records) != 1 || records[0].UserID != 482 || records[0].Route != "/api/orders/{id}" || records[0].Path != "/api/orders/36" || records[0].ResponseBody != "36" || out.Body.String() != "36" {
-		t.Fatalf("records=%+v response=%s", records, out.Body)
-	}
-	if _, ok := token.SessionFromContext(req.Context()); ok || req.Context().Err() != nil {
-		t.Fatal("caller inherited downstream context")
 	}
 }

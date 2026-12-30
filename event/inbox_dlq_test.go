@@ -228,7 +228,7 @@ func TestInboxDlqHandlerProcessDlq(t *testing.T) {
 		cfg.Runtime{ServiceName: "svc", InboxDlqFrequency: 30 * time.Second, InboxDlqSize: 100},
 		dlqRepo, inboxRepo, publisher,
 	)
-	if err := handler.processDlq(context.Background()); err != nil {
+	if err := handler.ReplayBatch(context.Background()); err != nil {
 		t.Fatalf("处理死信失败: %v", err)
 	}
 
@@ -281,7 +281,7 @@ func TestInboxDlqHandler_DeadRepoErrors(t *testing.T) {
 	if err := handler.Start(ctx, &stubDistLockFactory{}); err == nil {
 		t.Fatal("轮询频率过低应启动失败")
 	}
-	if err := handler.processDlq(ctx); err == nil {
+	if err := handler.ReplayBatch(ctx); err == nil {
 		t.Fatal("查询收件箱死信失败应返回错误")
 	}
 	handler.processOne(ctx, &model.SysEventInboxDlq{ServiceName: "svc", EventID: "event-1", Topic: "topic"})

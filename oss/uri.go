@@ -6,7 +6,9 @@ package oss
 import (
 	"net/url"
 	"strings"
+	"time"
 
+	storage "github.com/hwwadmin/yomi-boot-infra/oss/contract"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
@@ -30,11 +32,11 @@ func normalizedURI(bucket, key string) string {
 func ParseURI(uri string) (bucket, key string, err error) {
 	uri = strings.TrimPrefix(strings.TrimSpace(uri), "/")
 	if uri == "" {
-		return "", "", errs.Wrap(ErrInvalidArgument, "oss: uri 不能为空")
+		return "", "", errs.Wrap(storage.ErrInvalidArgument, "oss: uri 不能为空")
 	}
 	bucket, key, ok := strings.Cut(uri, "/")
 	if !ok || bucket == "" || key == "" {
-		return "", "", errs.Wrap(ErrInvalidArgument, "oss: uri 格式无效，应为 bucket/key")
+		return "", "", errs.Wrap(storage.ErrInvalidArgument, "oss: uri 格式无效，应为 bucket/key")
 	}
 	return bucket, key, nil
 }
@@ -44,13 +46,13 @@ func normalizeBucketKey(bucket, key string) (string, string, error) {
 	bucket = strings.TrimSpace(bucket)
 	key = strings.TrimPrefix(strings.TrimSpace(key), "/")
 	if bucket == "" {
-		return "", "", errs.Wrap(ErrInvalidArgument, "oss: bucket 不能为空")
+		return "", "", errs.Wrap(storage.ErrInvalidArgument, "oss: bucket 不能为空")
 	}
 	if key == "" {
-		return "", "", errs.Wrap(ErrInvalidArgument, "oss: key 不能为空")
+		return "", "", errs.Wrap(storage.ErrInvalidArgument, "oss: key 不能为空")
 	}
 	if strings.Contains(bucket, "/") {
-		return "", "", errs.Wrap(ErrInvalidArgument, "oss: bucket 不能包含 /")
+		return "", "", errs.Wrap(storage.ErrInvalidArgument, "oss: bucket 不能包含 /")
 	}
 	return bucket, key, nil
 }
@@ -63,11 +65,11 @@ func buildObjectURL(publicBaseURL, uri string) (string, error) {
 	}
 	base := strings.TrimSpace(publicBaseURL)
 	if base == "" {
-		return "", errs.Wrap(ErrInvalidArgument, "oss: public_base_url 未配置")
+		return "", errs.Wrap(storage.ErrInvalidArgument, "oss: public_base_url 未配置")
 	}
 	u, err := url.Parse(base)
 	if err != nil {
-		return "", errs.Wrap(ErrInvalidArgument, "oss: public_base_url 无效")
+		return "", errs.Wrap(storage.ErrInvalidArgument, "oss: public_base_url 无效")
 	}
 	// 只编码对象路径，保留基址已有的转义、查询参数和键内的重复斜杠。
 	path := strings.TrimRight(u.EscapedPath(), "/") + "/" + (&url.URL{Path: normalizedURI(bucket, key)}).EscapedPath()
@@ -77,4 +79,18 @@ func buildObjectURL(publicBaseURL, uri string) (string, error) {
 	}
 	u.RawPath = path
 	return u.String(), nil
+}
+
+func presignTarget(uri string, expiry, maxExpiry time.Duration) (string, string, error) {
+	bucket, key, err := ParseURI(uri)
+	if err != nil {
+		return "", "", err
+	}
+	if expiry <= 0 {
+		return "", "", errs.Wrap(storage.ErrInvalidArgument, "oss: expiry 必须大于 0")
+	}
+	if expiry > maxExpiry {
+		return "", "", errs.Wrap(storage.ErrInvalidArgument, "oss: expiry 超过允许上限")
+	}
+	return bucket, key, nil
 }

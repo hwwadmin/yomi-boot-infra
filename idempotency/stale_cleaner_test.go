@@ -11,6 +11,7 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/database/dbtest"
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 )
 
@@ -28,7 +29,7 @@ func newCleanerEnv(t *testing.T) *cleanerEnv {
 
 	poolDB, cleanupDB := dbtest.New(t, dbtest.WithSQLFiles("sql/mysql/t_sys_biz.sql"))
 	client, cleanupRedis := redistest.NewClient(t)
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		cleanupRedis()
 		cleanupDB()

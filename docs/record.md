@@ -12,6 +12,14 @@
 | 独立进程消费 Kafka 记录 | `{provider: kafka, consumer: {enabled: true, group_id: audit}}` | Kafka 订阅、`base.App` 和 `records.Handler` |
 | 独立进程消费 Stream 记录 | `{provider: redis_stream, consumer: {enabled: true, group_id: audit}}` | Stream 订阅、`base.App` 和 `records.Handler` |
 
-发布和消费可以分开部署，两端使用相同的 `kafka_topic` 或 `stream`。Stream 新消费组默认读取已有记录，只想读新记录时设置 `consumer.stream_start: "$"`。
+发布和消费可以分开部署，两端使用相同的记录目标。`consumer` 只包含 `enabled` 和 `group_id`。所选适配器负责解析 `backend`，其他后端的字段会触发配置错误。
+
+| `provider` | `backend` 示例 | 默认行为 |
+| --- | --- | --- |
+| `memory` | `{queue_size: 1024, workers: 2}` | 使用本地队列 |
+| `kafka` | `{topic: audit, max_retry: 0}` | 默认主题为 `yomi.http.record`，失败最多重试 3 次，显式填 0 关闭重试 |
+| `redis_stream` | `{stream: audit, stream_start: "$"}` | 默认流名为 `yomi.http.record`，新建消费组从已有记录开始，`"$"` 只接收新记录 |
+
+要关联登录会话，可将 `token/contract` 中的 `tokenapi.SessionIdentity` 传给采集中间件。参见[身份传递测试](../examples/integration/identity_test.go)。
 
 要分别替换采集、发布或消费功能，查找 `http.record`、`httprecord`、`httprecord-consumer`。自己选择插件或接入其他存储时，参考[独立消费和自定义后端示例](../examples/record/remote_test.go)和[记录格式](../httprecord/accesslog/record.go)。

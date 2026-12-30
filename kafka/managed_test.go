@@ -8,6 +8,7 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/task"
@@ -15,10 +16,10 @@ import (
 
 func TestManagedStopDuringHandler(t *testing.T) {
 	for _, tc := range []struct {
-		outcome ConsumeResult
+		outcome kafkaapi.ConsumeResult
 		commit  bool
 	}{
-		{ConsumeOK, true}, {ConsumeDrop, true}, {ConsumeRetry, false}, {ConsumeRetryManaged, false},
+		{kafkaapi.ConsumeOK, true}, {kafkaapi.ConsumeDrop, true}, {kafkaapi.ConsumeRetry, false}, {kafkaapi.ConsumeRetryManaged, false},
 	} {
 		t.Run(tc.outcome.String(), func(t *testing.T) {
 			intake, stop := context.WithCancel(t.Context())
@@ -35,7 +36,7 @@ func TestManagedStopDuringHandler(t *testing.T) {
 				return func() { admitted = false }, true
 			}}}
 			calls := 0
-			err := c.processFetched(intake, func(ctx context.Context, _ Message) ConsumeResult {
+			err := c.processFetched(intake, func(ctx context.Context, _ kafkaapi.Message) kafkaapi.ConsumeResult {
 				calls++
 				stop()
 				if ctx.Err() != nil || !admitted {
@@ -56,7 +57,7 @@ type subscriptionWorker struct {
 }
 
 func (w *subscriptionWorker) Start(ctx context.Context, g plugin.Tasks) error {
-	return w.manager.Subscribe(ctx, g, "orders", ConsumerConfig{Topics: []string{"orders"}, GroupID: "group"}, func(context.Context, Message) ConsumeResult { return ConsumeOK })
+	return w.manager.Subscribe(ctx, g, "orders", kafkaapi.ConsumerConfig{Topics: []string{"orders"}, GroupID: "group"}, func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult { return kafkaapi.ConsumeOK })
 }
 
 func TestDuplicateSubscriptionRollsBackBeforeReaderOpens(t *testing.T) {
@@ -82,7 +83,7 @@ func TestDuplicateSubscriptionRollsBackBeforeReaderOpens(t *testing.T) {
 }
 
 func TestPausedRetryStopsWithoutCommit(t *testing.T) {
-	for _, retry := range []ConsumeResult{ConsumeRetry, ConsumeRetryManaged} {
+	for _, retry := range []kafkaapi.ConsumeResult{kafkaapi.ConsumeRetry, kafkaapi.ConsumeRetryManaged} {
 		intake, cancel := context.WithCancel(t.Context())
 		var paused, committed, released bool
 		c := consumer{
@@ -94,7 +95,7 @@ func TestPausedRetryStopsWithoutCommit(t *testing.T) {
 			},
 		}
 		calls := 0
-		err := c.processFetched(intake, func(context.Context, Message) ConsumeResult { calls++; return retry }, kafkago.Message{})
+		err := c.processFetched(intake, func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult { calls++; return retry }, kafkago.Message{})
 		cancel()
 		if !errors.Is(err, context.Canceled) || !paused || committed || !released || calls != 1 {
 			t.Fatal(retry, err, paused, committed, released, calls)

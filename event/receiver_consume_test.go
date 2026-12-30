@@ -10,12 +10,12 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/database/dbtest"
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
-	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	"github.com/hwwadmin/yomi-boot-infra/event/cfg"
+	"github.com/hwwadmin/yomi-boot-infra/event/internal/message"
 	"github.com/hwwadmin/yomi-boot-infra/event/model"
 	"github.com/hwwadmin/yomi-boot-infra/event/repo"
-	"github.com/hwwadmin/yomi-boot-infra/eventkafka"
-	yomikafka "github.com/hwwadmin/yomi-boot-infra/kafka"
+	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake/snowflaketest"
 )
@@ -36,44 +36,44 @@ func TestReceiverGuardBranches(t *testing.T) {
 		snowflaketest.NewTestGenerator(),
 	)
 	ctx := context.Background()
-	validMsg := yomikafka.Message{
+	validMsg := wire.Delivery{
 		Topic: "topic", Value: []byte(`{"eventId":"event-1","topic":"topic","payload":"payload-1"}`),
 	}
 
 	t.Run("action 未配置返回 Retry", func(t *testing.T) {
-		if result := eventkafka.Wrap(receiver, nil)(ctx, validMsg); result != yomikafka.ConsumeRetryManaged {
+		if result := bindReceiver(receiver, nil)(ctx, validMsg); result != wire.Retry {
 			t.Fatalf("未配置 action 应 Retry，实际 %+v", result)
 		}
 	})
 
 	t.Run("空消息抛弃", func(t *testing.T) {
-		handler := eventkafka.Wrap(receiver, func(context.Context, Event) error { return nil })
-		if result := handler(ctx, yomikafka.Message{Value: nil}); result != yomikafka.AckDrop() {
+		handler := bindReceiver(receiver, func(context.Context, Event) error { return nil })
+		if result := handler(ctx, wire.Delivery{Value: nil}); result != wire.Drop {
 			t.Fatalf("空消息应 AckDrop，实际 %+v", result)
 		}
 	})
 
 	t.Run("非法消息抛弃", func(t *testing.T) {
-		handler := eventkafka.Wrap(receiver, func(context.Context, Event) error { return nil })
-		if result := handler(ctx, yomikafka.Message{Value: []byte("not-json")}); result != yomikafka.AckDrop() {
+		handler := bindReceiver(receiver, func(context.Context, Event) error { return nil })
+		if result := handler(ctx, wire.Delivery{Value: []byte("not-json")}); result != wire.Drop {
 			t.Fatalf("非法消息应 AckDrop，实际 %+v", result)
 		}
 	})
 
 	t.Run("超长 eventId 抛弃", func(t *testing.T) {
-		handler := eventkafka.Wrap(receiver, func(context.Context, Event) error { return nil })
-		body := []byte(`{"eventId":"` + strings.Repeat("e", maxEventIDLen+1) + `","topic":"topic","payload":"p"}`)
-		if result := handler(ctx, yomikafka.Message{Value: body}); result != yomikafka.AckDrop() {
+		handler := bindReceiver(receiver, func(context.Context, Event) error { return nil })
+		body := []byte(`{"eventId":"` + strings.Repeat("e", message.MaxEventIDLen+1) + `","topic":"topic","payload":"p"}`)
+		if result := handler(ctx, wire.Delivery{Value: body}); result != wire.Drop {
 			t.Fatalf("超长 eventId 应 AckDrop，实际 %+v", result)
 		}
 	})
 
 	t.Run("重复消费幂等去重", func(t *testing.T) {
-		handler := eventkafka.Wrap(receiver, func(context.Context, Event) error { return nil })
-		if result := handler(ctx, validMsg); result != yomikafka.AckOK() {
+		handler := bindReceiver(receiver, func(context.Context, Event) error { return nil })
+		if result := handler(ctx, validMsg); result != wire.Ack {
 			t.Fatalf("首次消费应 AckOK，实际 %+v", result)
 		}
-		if result := handler(ctx, validMsg); result != yomikafka.AckOK() {
+		if result := handler(ctx, validMsg); result != wire.Ack {
 			t.Fatalf("重复消费应 AckOK，实际 %+v", result)
 		}
 		var count int64
@@ -96,7 +96,7 @@ func TestReceiverGuardBranches(t *testing.T) {
 			cfg.Runtime{ServiceName: "svc", InboxDlqMaxRetry: 3},
 			snowflaketest.NewTestGenerator(),
 		)
-		handler := eventkafka.Wrap(receiver, func(context.Context, Event) error { return nil })
+		handler := bindReceiver(receiver, func(context.Context, Event) error { return nil })
 
 		// 他方持锁且收件箱无记录：视为处理中，不 ack
 		lock := factory.GetLock(receiver.cfg.LockKey("event-2"))
@@ -104,10 +104,10 @@ func TestReceiverGuardBranches(t *testing.T) {
 		if err != nil || !held {
 			t.Fatalf("预占消费锁失败: held=%v err=%v", held, err)
 		}
-		msg := yomikafka.Message{
+		msg := wire.Delivery{
 			Topic: "topic", Value: []byte(`{"eventId":"event-2","topic":"topic","payload":"p"}`),
 		}
-		if result := handler(ctx, msg); result != yomikafka.ConsumeRetryManaged {
+		if result := handler(ctx, msg); result != wire.Retry {
 			t.Fatalf("他人持锁且未消费应 Retry，实际 %+v", result)
 		}
 
@@ -117,7 +117,7 @@ func TestReceiverGuardBranches(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("预置收件箱记录失败: %v", err)
 		}
-		if result := handler(ctx, msg); result != yomikafka.AckOK() {
+		if result := handler(ctx, msg); result != wire.Ack {
 			t.Fatalf("他人持锁但已消费应 AckOK，实际 %+v", result)
 		}
 		if err := lock.Unlock(ctx); err != nil {
@@ -127,7 +127,7 @@ func TestReceiverGuardBranches(t *testing.T) {
 
 	t.Run("消费锁获取失败返回 Retry", func(t *testing.T) {
 		client, redisCleanup := redistest.NewClient(t)
-		factory, err := distlock.NewFactory(client)
+		factory, err := redislock.NewFactory(client)
 		if err != nil {
 			t.Fatalf("创建分布式锁工厂失败: %v", err)
 		}
@@ -141,8 +141,8 @@ func TestReceiverGuardBranches(t *testing.T) {
 			cfg.Runtime{ServiceName: "svc", InboxDlqMaxRetry: 3},
 			snowflaketest.NewTestGenerator(),
 		)
-		handler := eventkafka.Wrap(receiver, func(context.Context, Event) error { return nil })
-		if result := handler(ctx, validMsg); result != yomikafka.ConsumeRetryManaged {
+		handler := bindReceiver(receiver, func(context.Context, Event) error { return nil })
+		if result := handler(ctx, validMsg); result != wire.Retry {
 			t.Fatalf("Redis 不可用应 Retry，实际 %+v", result)
 		}
 	})

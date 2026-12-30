@@ -1,4 +1,4 @@
-// Package oss 构造配置（与 mapstructure YAML 配置分离）。
+// Package oss 构造配置。
 //
 // @author zwei
 package oss
@@ -36,29 +36,29 @@ type Config struct {
 
 // RustFSConfig RustFS 访问配置
 type RustFSConfig struct {
-	Endpoint        string // Endpoint 是 RustFS 地址，如 127.0.0.1:9000；可含 scheme
-	AccessKeyID     string // AccessKeyID 是访问密钥 ID
-	SecretAccessKey string // SecretAccessKey 是访问密钥
-	UseSSL          bool   // UseSSL 是否使用 HTTPS；Endpoint 含 scheme 时忽略
-	Region          string // Region 是区域；空时使用 us-east-1
+	Endpoint        string `mapstructure:"endpoint"`          // Endpoint 是 RustFS 地址；可含 scheme
+	AccessKeyID     string `mapstructure:"access_key_id"`     // AccessKeyID 是访问密钥 ID
+	SecretAccessKey string `mapstructure:"secret_access_key"` // SecretAccessKey 是访问密钥
+	UseSSL          bool   `mapstructure:"use_ssl"`           // UseSSL 是否使用 HTTPS；Endpoint 含 scheme 时忽略
+	Region          string `mapstructure:"region"`            // Region 是区域
 }
 
 // S3Config AWS S3 访问配置
 type S3Config struct {
-	Region          string // Region 是 AWS 区域
-	AccessKeyID     string // AccessKeyID 是访问密钥 ID
-	SecretAccessKey string // SecretAccessKey 是访问密钥
-	Endpoint        string // Endpoint 是自定义端点；空表示官方 AWS
-	UsePathStyle    bool   // UsePathStyle 是否使用 path-style 寻址
+	Region          string `mapstructure:"region"`            // Region 是 AWS 区域
+	AccessKeyID     string `mapstructure:"access_key_id"`     // AccessKeyID 是访问密钥 ID
+	SecretAccessKey string `mapstructure:"secret_access_key"` // SecretAccessKey 是访问密钥
+	Endpoint        string `mapstructure:"endpoint"`          // Endpoint 是自定义端点；空表示官方 AWS
+	UsePathStyle    bool   `mapstructure:"use_path_style"`    // UsePathStyle 是否使用 path-style 寻址
 }
 
 // AliOSSConfig 阿里云 OSS 访问配置
 type AliOSSConfig struct {
-	Region          string // Region 是 OSS 区域，如 cn-hangzhou
-	AccessKeyID     string // AccessKeyID 是访问密钥 ID
-	SecretAccessKey string // SecretAccessKey 是访问密钥
-	Endpoint        string // Endpoint 是自定义端点；空表示按 Region 使用官方域名
-	UsePathStyle    bool   // UsePathStyle 是否使用 path-style 寻址
+	Region          string `mapstructure:"region"`            // Region 是 OSS 区域，如 cn-hangzhou
+	AccessKeyID     string `mapstructure:"access_key_id"`     // AccessKeyID 是访问密钥 ID
+	SecretAccessKey string `mapstructure:"secret_access_key"` // SecretAccessKey 是访问密钥
+	Endpoint        string `mapstructure:"endpoint"`          // Endpoint 是自定义端点；空表示按 Region 使用官方域名
+	UsePathStyle    bool   `mapstructure:"use_path_style"`    // UsePathStyle 是否使用 path-style 寻址
 }
 
 // maxPresignExpiryOrDefault 返回预签名有效期上限，0 表示使用默认 7 天
@@ -69,8 +69,8 @@ func (c Config) maxPresignExpiryOrDefault() time.Duration {
 	return defaultMaxPresignExpiry
 }
 
-// validate 校验配置有效性，按 Provider 分发到对应子配置的校验逻辑
-func (c Config) validate() error {
+// Validate 校验配置有效性，按 Provider 分发到对应子配置的校验逻辑
+func (c Config) Validate() error {
 	switch c.Provider {
 	case ProviderRustFS:
 		return c.RustFS.validate()

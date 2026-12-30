@@ -16,6 +16,7 @@ import (
 
 	redisv9 "github.com/redis/go-redis/v9"
 
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot/appctx"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/logger"
@@ -44,8 +45,7 @@ type deadMeta struct {
 
 // ConsumerService 表示 Redis Stream 消费者管理能力
 type ConsumerService interface {
-	// Start 同步确保消费组可用后启动消费循环；建组失败或管理器已 Close 时返回 error，同一 id 不可重复注册
-	Start(parentCtx context.Context, id string, cfg GroupConfig, handler Handler) error
+	streamapi.ConsumerStarter
 	// Stop 停止并移除指定消费者；等待退出受 stop_timeout 限制，超时后登记 orphan 并返回（同 id 不可再 Start 直至协程退出）
 	Stop(id string) error
 	// StopAll 同时通知全部消费者，等待共用一次 stop_timeout，超时返回未退出的 ID
@@ -96,8 +96,8 @@ func NewConsumerManager(client *redisv9.Client, runtime RuntimeConfig) *Consumer
 func (m *ConsumerManager) Start(
 	parentCtx context.Context,
 	id string,
-	cfg GroupConfig,
-	handler Handler,
+	cfg streamapi.GroupConfig,
+	handler streamapi.Handler,
 ) error {
 	if handler == nil {
 		return errs.New("redisstream: 消费处理函数不能为空")
@@ -246,7 +246,7 @@ func (m *ConsumerManager) finish(id string, entry *consumerEntry) {
 }
 
 // resolveGroupConfig 校验并解析消费组参数，补齐全局默认值
-func (m *ConsumerManager) resolveGroupConfig(cfg GroupConfig) (resolvedGroupConfig, error) {
+func (m *ConsumerManager) resolveGroupConfig(cfg streamapi.GroupConfig) (resolvedGroupConfig, error) {
 	stream := strings.TrimSpace(cfg.Stream)
 	group := strings.TrimSpace(cfg.Group)
 	consumerName := strings.TrimSpace(cfg.Consumer)
@@ -354,7 +354,7 @@ func (c *consumer) readWindow(remaining time.Duration) (block, pause time.Durati
 
 // run 在同一循环中轮流读取新消息和认领待处理消息。必须先结束整批处理和确认，
 // 再启动下一轮 XAUTOCLAIM，避免认领自己仍在处理或尚未批量确认的消息。
-func (c *consumer) run(ctx context.Context, handler Handler) error {
+func (c *consumer) run(ctx context.Context, handler streamapi.Handler) error {
 	interval := c.cfg.claimInterval
 	if interval <= 0 {
 		interval = defaultClaimIntervalMS * time.Millisecond
@@ -447,7 +447,7 @@ func (c *consumer) ensureGroup(ctx context.Context, start string) error {
 }
 
 // claimPending 回收空闲超过阈值的 PEL 消息。一轮认领异常不能中断新消息消费。
-func (c *consumer) claimPending(ctx context.Context, handler Handler) {
+func (c *consumer) claimPending(ctx context.Context, handler streamapi.Handler) {
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Error(ctx, "Redis Stream claim 执行 panic",
@@ -506,7 +506,7 @@ func (c *consumer) pauseCount() uint64 {
 }
 
 // 正常批次只查询一次投递代次。暂停时先确认已处理的前缀，恢复后重新验证剩余消息。
-func (c *consumer) processMessages(intake context.Context, handler Handler, messages []redisv9.XMessage) error {
+func (c *consumer) processMessages(intake context.Context, handler streamapi.Handler, messages []redisv9.XMessage) error {
 	active := intake
 	if c.work != nil {
 		active = c.work.Active
@@ -543,13 +543,13 @@ func (c *consumer) processMessages(intake context.Context, handler Handler, mess
 }
 
 // consumeSegment 返回已检查的前缀长度。确认结束后才释放准入计数，等待恢复时不占用在途数。
-func (c *consumer) consumeSegment(intake, ctx context.Context, handler Handler, messages []redisv9.XMessage, attempts []int64, pauses uint64) (int, error) {
+func (c *consumer) consumeSegment(intake, ctx context.Context, handler streamapi.Handler, messages []redisv9.XMessage, attempts []int64, pauses uint64) (int, error) {
 	ackIDs := make([]delivery, 0, len(messages))
 	for i, msg := range messages {
 		if attempts[i] == 0 {
 			continue
 		}
-		entry := Entry{
+		entry := streamapi.Entry{
 			Stream: c.cfg.logicalStream,
 			ID:     msg.ID,
 			Values: stringifyValues(msg.Values),
@@ -576,16 +576,12 @@ func (c *consumer) consumeSegment(intake, ctx context.Context, handler Handler, 
 			}
 		}
 		result := invokeHandler(ctx, handler, entry)
-		if result == HandleDead {
+		if result == streamapi.HandleDead {
 			// Handler 可以原地修改 Values。仅在转死信时从原始消息重建字段。
 			entry.Values = stringifyValues(msg.Values)
 		}
 
-		shouldAck, err := c.finalizeHandleResult(ctx, entry, result, attempts[i])
-		if err != nil {
-			return i, err
-		}
-		if shouldAck {
+		if c.finalizeHandleResult(ctx, entry, result, attempts[i]) {
 			ackIDs = append(ackIDs, delivery{id: entry.ID, attempt: attempts[i]})
 		}
 	}
@@ -615,11 +611,11 @@ func (c *consumer) flushAcks(ctx context.Context, ackIDs []delivery) error {
 }
 
 // finalizeHandleResult 按 Handler 返回值收尾，返回是否应纳入本批确认
-func (c *consumer) finalizeHandleResult(ctx context.Context, entry Entry, result HandleResult, attempt int64) (bool, error) {
+func (c *consumer) finalizeHandleResult(ctx context.Context, entry streamapi.Entry, result streamapi.HandleResult, attempt int64) bool {
 	switch result {
-	case HandleAck:
-		return true, nil
-	case HandleDead:
+	case streamapi.HandleAck:
+		return true
+	case streamapi.HandleDead:
 		if err := c.moveToDead(ctx, entry, attempt); err != nil {
 			logger.Error(ctx, "写入 Redis Stream dead 失败，保留在 PEL",
 				"stream", entry.Stream,
@@ -627,20 +623,20 @@ func (c *consumer) finalizeHandleResult(ctx context.Context, entry Entry, result
 				"error", err,
 			)
 		}
-		return false, nil
-	case HandleRetry:
+		return false
+	case streamapi.HandleRetry:
 		logger.Warn(ctx, "Redis Stream 消费返回 Retry，保留在 PEL 并继续",
 			"stream", entry.Stream,
 			"id", entry.ID,
 		)
-		return false, nil
+		return false
 	default:
 		logger.Warn(ctx, "Redis Stream 未知 HandleResult，按 Retry 保留在 PEL 并继续",
 			"stream", entry.Stream,
 			"id", entry.ID,
 			"result", result,
 		)
-		return false, nil
+		return false
 	}
 }
 
@@ -712,7 +708,7 @@ func nextAckRetryDelay(current time.Duration) time.Duration {
 }
 
 // moveToDead 原子地转存并确认当前投递。XADD 失败时不会执行 XACK。
-func (c *consumer) moveToDead(ctx context.Context, entry Entry, attempt int64) error {
+func (c *consumer) moveToDead(ctx context.Context, entry streamapi.Entry, attempt int64) error {
 	// Lua unpack 的返回值受栈容量限制。将一次 XADD 的字段数限制在安全范围内，
 	// 保持转存与 XACK 在同一脚本内，历史消息和外部发布的消息也能转存。
 	const maxInlineDeadFields = 3000
@@ -729,16 +725,16 @@ func (c *consumer) moveToDead(ctx context.Context, entry Entry, attempt int64) e
 	if c.runtime.DefaultMaxLen > 0 {
 		args = append(args, "MAXLEN", "~", c.runtime.DefaultMaxLen)
 	}
-	args = append(args, "*", DeadMetaField, string(metaRaw))
+	args = append(args, "*", streamapi.DeadMetaField, string(metaRaw))
 	var pairs [][2][]byte
 	for key, value := range entry.Values {
-		if key == DeadMetaField {
-			if _, exists := entry.Values[DeadOriginField]; exists {
+		if key == streamapi.DeadMetaField {
+			if _, exists := entry.Values[streamapi.DeadOriginField]; exists {
 				continue
 			}
-			key = DeadOriginField
+			key = streamapi.DeadOriginField
 		}
-		if packed && key != PayloadField && key != DeadOriginField {
+		if packed && key != streamapi.PayloadField && key != streamapi.DeadOriginField {
 			// 键和值都可能含非 UTF-8 字节，不能按 JSON 字符串编码。
 			pairs = append(pairs, [2][]byte{[]byte(key), []byte(value)})
 			continue
@@ -750,7 +746,7 @@ func (c *consumer) moveToDead(ctx context.Context, entry Entry, attempt int64) e
 		if err != nil {
 			return errs.Wrap(err, "序列化死信字段失败")
 		}
-		args = append(args, DeadFieldsField, data)
+		args = append(args, streamapi.DeadFieldsField, data)
 	}
 	keys := []string{c.cfg.streamKey, c.cfg.deadStreamKey}
 	if err := deadLetter.Run(ctx, c.client, keys, args...).Err(); err != nil {
@@ -760,10 +756,10 @@ func (c *consumer) moveToDead(ctx context.Context, entry Entry, attempt int64) e
 }
 
 // invokeHandler 调用消费 handler 并捕获 panic，按 HandleRetry 处理
-func invokeHandler(ctx context.Context, handler Handler, entry Entry) (result HandleResult) {
+func invokeHandler(ctx context.Context, handler streamapi.Handler, entry streamapi.Entry) (result streamapi.HandleResult) {
 	defer func() {
 		if r := recover(); r != nil {
-			result = HandleRetry
+			result = streamapi.HandleRetry
 			logger.Error(ctx, "Redis Stream 消费 handler panic",
 				"panic", r,
 				"stream", entry.Stream,
@@ -780,11 +776,11 @@ func stringifyValues(values map[string]any) map[string]string {
 	for k, v := range values {
 		out[k] = valueToString(v)
 	}
-	if data, ok := out[DeadFieldsField]; ok {
+	if data, ok := out[streamapi.DeadFieldsField]; ok {
 		var meta deadMeta
 		var pairs [][2][]byte
-		if json.Unmarshal([]byte(out[DeadMetaField]), &meta) == nil && meta.Packed && json.Unmarshal([]byte(data), &pairs) == nil {
-			delete(out, DeadFieldsField)
+		if json.Unmarshal([]byte(out[streamapi.DeadMetaField]), &meta) == nil && meta.Packed && json.Unmarshal([]byte(data), &pairs) == nil {
+			delete(out, streamapi.DeadFieldsField)
 			for _, pair := range pairs {
 				out[string(pair[0])] = string(pair[1])
 			}
@@ -861,12 +857,8 @@ func (m *ConsumerManager) register(parentCtx context.Context, id string) (*consu
 	return entry, nil
 }
 
-type Subscriptions interface {
-	Subscribe(context.Context, task.Gate, string, GroupConfig, Handler) error
-}
-
 // Subscribe 先预留 ID，再准备消费组，应用就绪后才读取消息。退出凭据包括最后一批确认。
-func (m *ConsumerManager) Subscribe(ctx context.Context, g task.Gate, id string, cfg GroupConfig, handler Handler) error {
+func (m *ConsumerManager) Subscribe(ctx context.Context, g task.Gate, id string, cfg streamapi.GroupConfig, handler streamapi.Handler) error {
 	// 直接使用借入的客户端，保证所有读写都经过原命令钩子。WithTimeout 丢失钩子。
 	if !m.client.Options().ContextTimeoutEnabled {
 		return errs.New("redisstream: 托管订阅要求 Redis 客户端设置 ContextTimeoutEnabled=true")

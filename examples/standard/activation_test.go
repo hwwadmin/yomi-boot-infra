@@ -14,6 +14,7 @@ import (
 	stream "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	redisstreamplugin "github.com/hwwadmin/yomi-boot-infra/redisstream/plugin"
 	"github.com/hwwadmin/yomi-boot/app"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/config"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
@@ -24,12 +25,12 @@ func TestRoleSwitchesIgnoreRegistrationHistory(t *testing.T) {
 		section   func() config.Section
 		def       plugin.Definition
 		yaml, key string
-		outputs   []plugin.Port
+		outputs   []capability.Port
 		entry     plugin.EntryKind
 	}{
 		{eventplugin.ConfigSection, eventplugin.SchedulerDefinition(), "event: {inbox_scheduler_enabled: true, inbox_replay: required}", "event.inbox_scheduler_enabled", nil, plugin.Worker},
-		{redisstreamplugin.ConfigSection, redisstreamplugin.PublisherDefinition(), "redis_stream: {publisher_enabled: true}", "redis_stream.publisher_enabled", []plugin.Port{stream.Publish.Port()}, ""},
-		{kafkaplugin.ConfigSection, kafkaplugin.ConsumerDefinition(), `kafka: {consumer_enabled: true, brokers: ["127.0.0.1:9092"], dial_timeout_seconds: 3}`, "kafka.consumer_enabled", []plugin.Port{broker.Consumers.Port()}, ""},
+		{redisstreamplugin.ConfigSection, redisstreamplugin.PublisherDefinition(), "redis_stream: {publisher_enabled: true}", "redis_stream.publisher_enabled", []capability.Port{stream.Publish.Port()}, ""},
+		{kafkaplugin.ConfigSection, kafkaplugin.ConsumerDefinition(), `kafka: {consumer_enabled: true, brokers: ["127.0.0.1:9092"], dial_timeout_seconds: 3}`, "kafka.consumer_enabled", []capability.Port{broker.Consumers.Port()}, ""},
 	} {
 		path := filepath.Join(t.TempDir(), "config.yml")
 		if err := os.WriteFile(path, []byte(tc.yaml), 0o600); err != nil {
@@ -66,7 +67,7 @@ func TestRoleSwitchesIgnoreRegistrationHistory(t *testing.T) {
 					if mode == "wrong-type" {
 						spec.Entry = plugin.Listener
 						if len(tc.outputs) > 0 {
-							spec.Provides = []plugin.Port{plugin.Define[int](tc.outputs[0].Name()).Port()}
+							spec.Provides = []capability.Port{capability.Define[int](tc.outputs[0].Name()).Port()}
 						}
 					}
 					d := plugin.Fixed(id, spec).ActivatedBy(tc.key)
@@ -110,16 +111,16 @@ log:
 	} {
 		for _, tc := range []struct {
 			mode    string
-			outputs []plugin.Port
+			outputs []capability.Port
 			readd   bool
 			want    error
 		}{
 			{"empty", nil, false, app.ErrConfig},
 			{"empty readded", nil, true, app.ErrConfig},
-			{"wrong type", []plugin.Port{plugin.DefineGroup[string](web.Layers.Port().Name()).Port()}, false, app.ErrConfig},
-			{"not a group", []plugin.Port{plugin.Define[web.Layer](web.Layers.Port().Name()).Port()}, false, app.ErrConfig},
-			{"replacement", []plugin.Port{web.Layers.Port()}, false, nil},
-			{"readded", []plugin.Port{web.Layers.Port()}, true, nil},
+			{"wrong type", []capability.Port{capability.DefineGroup[string](web.Layers.Port().Name()).Port()}, false, app.ErrConfig},
+			{"not a group", []capability.Port{capability.Define[web.Layer](web.Layers.Port().Name()).Port()}, false, app.ErrConfig},
+			{"replacement", []capability.Port{web.Layers.Port()}, false, nil},
+			{"readded", []capability.Port{web.Layers.Port()}, true, nil},
 		} {
 			t.Run(role.key+"/"+tc.mode, func(t *testing.T) {
 				b, err := New(app.Options{ConfigPath: path})

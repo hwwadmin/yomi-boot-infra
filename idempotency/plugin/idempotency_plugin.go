@@ -9,6 +9,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/idempotency"
 	"github.com/hwwadmin/yomi-boot-infra/roundrobin"
 	"github.com/hwwadmin/yomi-boot/boot/base"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
@@ -22,7 +23,7 @@ func Definition() plugin.Definition {
 		return plugin.Spec{
 			Entry:    plugin.Worker,
 			Enabled:  true,
-			Requires: []plugin.Port{base.App.Port(), database.Primary.Port(), lockkeys.Factory.Port()},
+			Requires: []capability.Port{base.App.Port(), database.Primary.Port(), lockkeys.Factory.Port()},
 			New: func() plugin.Unit {
 				return &cleaner{cfg: c.ToConfig()}
 			},

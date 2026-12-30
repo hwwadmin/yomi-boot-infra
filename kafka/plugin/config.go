@@ -3,6 +3,7 @@ package kafkaplugin
 import (
 	"github.com/hwwadmin/yomi-boot-infra/kafka"
 	broker "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/config"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -125,10 +126,10 @@ func ConfigSection() config.Section {
 	return plugin.SettingsFor(SectionKey, func(c BootConfig) []plugin.Role {
 		var roles []plugin.Role
 		if c.PublisherEnabledOrDefault() {
-			roles = append(roles, plugin.Role{Switch: "publisher_enabled", Provides: []plugin.Port{broker.Publish.Port()}})
+			roles = append(roles, plugin.Role{Switch: "publisher_enabled", Provides: []capability.Port{broker.Publish.Port()}})
 		}
 		if c.ConsumerEnabledOrDefault() {
-			roles = append(roles, plugin.Role{Switch: "consumer_enabled", Provides: []plugin.Port{broker.Consumers.Port()}})
+			roles = append(roles, plugin.Role{Switch: "consumer_enabled", Provides: []capability.Port{broker.Consumers.Port()}})
 		}
 		return roles
 	})

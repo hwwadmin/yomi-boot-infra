@@ -17,12 +17,17 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/event/outbox"
 	"github.com/hwwadmin/yomi-boot-infra/event/repo"
 	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
-	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot-infra/roundrobin"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/logger"
 )
+
+// RetryStore 仅声明该组件使用的操作。
+type RetryStore interface {
+	OpsScript4Eval(ctx context.Context, script string, keys []string, args ...any) (any, error)
+	OpsKey4Delete(ctx context.Context, keys ...string) error
+}
 
 // Deps 事件组件依赖
 type Deps struct {
@@ -30,7 +35,7 @@ type Deps struct {
 	TxExecutor      tx.Executor
 	Transport       wire.Transport // 调度投递和死信重投需要同步确认
 	DistLockFactory distlock.DistLockFactory
-	Redis           yomiredis.RedisService
+	Redis           RetryStore
 	IDGenerator     snowflake.Generator
 	DbType          dialect.DbType
 	AppName         string
@@ -38,9 +43,8 @@ type Deps struct {
 
 // Components 消息队列事件组件
 type Components struct {
-	Publisher      *Publisher
-	Receiver       *Receiver
-	NormalReceiver *NormalReceiver
+	Publisher *Publisher
+	Receiver  *Receiver
 	*Scheduler
 }
 
@@ -51,7 +55,6 @@ type Scheduler struct {
 	outboxRepo       *repo.OutboxRepo
 	dlqHandler       *outbox.DlqHandler
 	inboxDlqHandler  *InboxDlqHandler
-	skipInboxReplay  bool
 	retentionCleaner *RetentionCleaner
 	processor        *outbox.Processor
 	transport        wire.Transport
@@ -83,7 +86,6 @@ func NewComponents(deps Deps, eventCfg Config) (*Components, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.NormalReceiver = NewNormalReceiver()
 	}
 	return c, nil
 }
@@ -96,6 +98,9 @@ func NewOutboxPublisher(deps Deps, eventCfg Config) (*Publisher, error) {
 	runtime, err := deps.runtime(eventCfg)
 	if err != nil {
 		return nil, err
+	}
+	if deps.IDGenerator == nil {
+		return nil, errs.New("event: ID 生成器未初始化")
 	}
 	return NewPublisher(repo.NewOutboxRepo(deps.DB), runtime, deps.IDGenerator, deps.DbType), nil
 }
@@ -113,6 +118,9 @@ func NewInboxReceiver(deps Deps, eventCfg Config) (*Receiver, error) {
 }
 
 func newInboxReceiver(deps Deps, runtime cfg.Runtime) (*Receiver, error) {
+	if err := deps.validateTransactionalWriter(); err != nil {
+		return nil, err
+	}
 	if deps.DistLockFactory == nil {
 		return nil, errs.New("event: 分布式锁工厂未初始化")
 	}
@@ -122,21 +130,25 @@ func newInboxReceiver(deps Deps, runtime cfg.Runtime) (*Receiver, error) {
 	return NewReceiver(repo.NewInboxRepo(deps.DB), repo.NewInboxDlqRepo(deps.DB), deps.TxExecutor, deps.DistLockFactory, deps.Redis, runtime, deps.IDGenerator), nil
 }
 
+func (deps Deps) validateTransactionalWriter() error {
+	if deps.TxExecutor == nil {
+		return errs.New("event: 事务执行器未初始化")
+	}
+	if local, ok := deps.TxExecutor.(*tx.LocalRunner); ok && !local.UsesRoot(deps.DB) {
+		return ErrTransactionMismatch
+	}
+	if deps.IDGenerator == nil {
+		return errs.New("event: ID 生成器未初始化")
+	}
+	return nil
+}
+
 func (deps Deps) runtime(eventCfg Config) (cfg.Runtime, error) {
 	if !eventCfg.AnyEnabled() {
 		return cfg.Runtime{}, errs.New("event: 发布侧与消费侧均未启用")
 	}
 	if deps.DB == nil {
 		return cfg.Runtime{}, errs.New("event: 数据库未初始化")
-	}
-	if deps.TxExecutor == nil {
-		return cfg.Runtime{}, errs.New("event: 事务执行器未初始化")
-	}
-	if local, ok := deps.TxExecutor.(*tx.LocalRunner); ok && !local.UsesRoot(deps.DB) {
-		return cfg.Runtime{}, ErrTransactionMismatch
-	}
-	if deps.IDGenerator == nil {
-		return cfg.Runtime{}, errs.New("event: ID 生成器未初始化")
 	}
 	if err := eventCfg.InboxReplay.Validate(); err != nil {
 		return cfg.Runtime{}, err
@@ -154,6 +166,11 @@ func NewScheduler(deps Deps, eventCfg Config) (*Scheduler, error) {
 	runtime, err := deps.runtime(eventCfg)
 	if err != nil {
 		return nil, err
+	}
+	if eventCfg.OutboxEnabled {
+		if err := deps.validateTransactionalWriter(); err != nil {
+			return nil, err
+		}
 	}
 	if eventCfg.InboxEnabled && eventCfg.InboxReplay == ReplayRequired && deps.Transport == nil {
 		return nil, errs.New("event: 收件箱死信重投需要支持确认的发布者")
@@ -184,38 +201,28 @@ func NewScheduler(deps Deps, eventCfg Config) (*Scheduler, error) {
 		c.transport = deps.Transport
 	}
 
-	if runtime.InboxEnabled {
-		inboxDlqRepo := repo.NewInboxDlqRepo(deps.DB)
-		c.skipInboxReplay = eventCfg.InboxReplay == ReplayOff || deps.Transport == nil
-		if !c.skipInboxReplay {
-			c.inboxDlqHandler = NewInboxDlqHandler(runtime, inboxDlqRepo, inboxRepo, deps.Transport)
-		}
-
+	if runtime.InboxEnabled && eventCfg.InboxReplay != ReplayOff && deps.Transport != nil {
+		c.inboxDlqHandler = NewInboxDlqHandler(runtime, repo.NewInboxDlqRepo(deps.DB), inboxRepo, deps.Transport)
 	}
 
 	if runtime.OutboxCleanup.Enabled || runtime.InboxCleanup.Enabled {
 		c.retentionCleaner = NewRetentionCleaner(runtime, outboxRepo, inboxRepo)
 	}
 
+	if c.hasTasks() && c.lockFactory == nil {
+		return nil, errs.New("event: 分布式锁工厂未初始化")
+	}
 	return c, nil
 }
 
 // NewAndStart 创建并启动事件组件；任一步失败时在返回前释放已创建资源
-func NewAndStart(deps Deps, eventCfg Config) (c *Components, err error) {
+func NewAndStart(deps Deps, eventCfg Config) (*Components, error) {
 	comp, err := NewComponents(deps, eventCfg)
 	if err != nil {
 		return nil, err
 	}
-	// 延迟清理须用局部变量承接组件：失败路径 return nil, err 会把命名返回值 c 置空，
-	// 若 defer 直接调 c.Close() 将对 nil 组件解引用 panic
-	defer func() {
-		if err != nil {
-			err = errs.Join(err, comp.Close())
-		}
-	}()
-	err = comp.Start(context.Background())
-	if err != nil {
-		return nil, err
+	if err := comp.Start(context.Background()); err != nil {
+		return nil, errs.Join(err, comp.Close())
 	}
 	return comp, nil
 }
@@ -274,10 +281,7 @@ func (c *Scheduler) prepareLocked(parent context.Context, schedule roundrobin.Sc
 	if err := parent.Err(); err != nil {
 		return err
 	}
-	if c.lockFactory == nil {
-		return errs.New("event: 分布式锁工厂未初始化")
-	}
-	if !c.cfg.OutboxEnabled && !c.replaysInbox() && c.retentionCleaner == nil {
+	if !c.hasTasks() {
 		return ErrNoTasks
 	}
 	c.runCtx, c.cancel = context.WithCancel(parent)
@@ -301,8 +305,8 @@ func (c *Scheduler) Drain(ctx context.Context) error {
 	return nil
 }
 
-func (c *Scheduler) replaysInbox() bool {
-	return c.cfg.InboxEnabled && !c.skipInboxReplay
+func (c *Scheduler) hasTasks() bool {
+	return c.cfg.OutboxEnabled || c.inboxDlqHandler != nil || c.retentionCleaner != nil
 }
 
 func (c *Scheduler) scheduleTasks(runCtx context.Context, schedule roundrobin.Schedule) error {
@@ -334,10 +338,7 @@ func (c *Scheduler) scheduleTasks(runCtx context.Context, schedule roundrobin.Sc
 		logger.Info(runCtx, "[消息队列事件]发布侧未启用，跳过发件箱后台任务")
 	}
 
-	if c.replaysInbox() {
-		if c.inboxDlqHandler == nil {
-			return errs.New("event: 收件箱死信处理器未初始化")
-		}
+	if c.inboxDlqHandler != nil {
 		if err := c.inboxDlqHandler.Schedule(schedule, c.lockFactory); err != nil {
 			return err
 		}

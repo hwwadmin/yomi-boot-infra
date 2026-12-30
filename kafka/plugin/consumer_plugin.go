@@ -5,6 +5,7 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/kafka"
 	broker "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
@@ -17,7 +18,7 @@ func ConsumerDefinition() plugin.Definition {
 		}
 		return plugin.Spec{
 			Enabled:  true,
-			Provides: []plugin.Port{broker.Consumers.Port()},
+			Provides: []capability.Port{broker.Consumers.Port()},
 			New: func() plugin.Unit {
 				r := &plugin.Resource{}
 				r.Open = func(ctx context.Context, s plugin.Scope) error {
@@ -26,7 +27,7 @@ func ConsumerDefinition() plugin.Definition {
 						return err
 					}
 					r.Release = manager.CloseContext
-					return plugin.Provide[kafka.Subscriptions](s, broker.Consumers, struct{ kafka.Subscriptions }{manager})
+					return plugin.Provide[broker.Subscriptions](s, broker.Consumers, struct{ broker.Subscriptions }{manager})
 				}
 				return r
 			},

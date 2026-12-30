@@ -5,6 +5,7 @@ import (
 
 	db "github.com/hwwadmin/yomi-boot-infra/database"
 	database "github.com/hwwadmin/yomi-boot-infra/database/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/metrics/meter"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
@@ -18,11 +19,11 @@ func Definition() plugin.Definition {
 		}
 		return plugin.Spec{
 			Enabled:  true,
-			Provides: []plugin.Port{database.Primary.Port()},
+			Provides: []capability.Port{database.Primary.Port()},
 			New: func() plugin.Unit {
 				r := &plugin.MonitoredResource{}
 				r.Open = func(ctx context.Context, s plugin.Scope) error {
-					conn, err := db.Open(ctx, c.ToConfig())
+					conn, err := db.Open(ctx, c.Config)
 					if err != nil {
 						return err
 					}

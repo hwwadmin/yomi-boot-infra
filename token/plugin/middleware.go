@@ -3,8 +3,9 @@ package tokenplugin
 import (
 	"slices"
 
-	"github.com/hwwadmin/yomi-boot-infra/token"
 	tokens "github.com/hwwadmin/yomi-boot-infra/token/contract"
+	tokenhttp "github.com/hwwadmin/yomi-boot-infra/token/tokenhttp"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
 	"github.com/hwwadmin/yomi-boot/web/router"
@@ -17,12 +18,12 @@ func Middleware(anonymousPaths []string) plugin.Definition {
 		if !c.EnabledOrDefault() {
 			return plugin.Disabled("token.enabled=false")
 		}
-		return web.Middleware(700, []plugin.Port{tokens.Service.Port()}, func(s plugin.Scope) router.Middleware {
+		return web.Middleware(700, []capability.Port{tokens.Service.Port()}, func(s plugin.Scope) router.Middleware {
 			cfg := c.ToConfig()
 			if anonymousPaths != nil {
 				cfg.SkipValidatePaths = anonymousPaths
 			}
-			return token.Middleware(plugin.MustGet(s, tokens.Service), cfg)
+			return tokenhttp.Middleware(plugin.MustGet(s, tokens.Service), cfg)
 		})
 	})
 }

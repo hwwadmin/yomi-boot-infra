@@ -10,14 +10,16 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 )
 
 func TestRequireBrokerAckThroughAsyncPublisher(t *testing.T) {
 	for _, acks := range []kafkago.RequiredAcks{kafkago.RequireNone, kafkago.RequireAll, kafkago.RequireOne} {
 		syncer := newSyncPublisher(&kafkago.Writer{RequiredAcks: acks})
 		for _, pub := range []PublisherService{syncer, newAsyncPublisher(syncer, nil, time.Second)} {
-			err := RequireBrokerAck(pub)
-			if acks == kafkago.RequireNone && !errors.Is(err, ErrBrokerAckRequired) || acks != kafkago.RequireNone && err != nil {
+			err := kafkaapi.RequireBrokerAck(pub)
+			if acks == kafkago.RequireNone && !errors.Is(err, kafkaapi.ErrBrokerAckRequired) || acks != kafkago.RequireNone && err != nil {
 				t.Fatalf("acks=%v publisher=%T err=%v", acks, pub, err)
 			}
 		}
@@ -41,11 +43,11 @@ func TestSyncPublisherAsyncDegenerateMethods(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	req := PublishRequest{Topic: "t", Value: []byte("v")}
+	req := kafkaapi.PublishRequest{Topic: "t", Value: []byte("v")}
 	if err := p.PublishAsync(ctx, req); err == nil {
 		t.Fatal("发送失败应返回错误")
 	}
-	if err := p.PublishBatchAsync(ctx, []PublishRequest{req}); err == nil {
+	if err := p.PublishBatchAsync(ctx, []kafkaapi.PublishRequest{req}); err == nil {
 		t.Fatal("批量发送失败应返回错误")
 	}
 	if err := p.PublishJSONAsync(ctx, "t", "k", map[string]string{"a": "1"}); err == nil {

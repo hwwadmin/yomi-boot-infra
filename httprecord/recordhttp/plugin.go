@@ -4,6 +4,7 @@ import (
 	records "github.com/hwwadmin/yomi-boot-infra/httprecord/contract"
 	httprecordplugin "github.com/hwwadmin/yomi-boot-infra/httprecord/plugin"
 	"github.com/hwwadmin/yomi-boot/boot/base"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/config"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
@@ -24,7 +25,7 @@ func Definition(identity Identity) plugin.Definition {
 		if err := cfg.Validate(); err != nil {
 			return plugin.Spec{}, err
 		}
-		needs := []plugin.Port{records.Service.Port(), base.App.Port(), base.Masking.Port()}
+		needs := []capability.Port{records.Service.Port(), base.App.Port(), base.Masking.Port()}
 		return web.Middleware(300, needs, func(s plugin.Scope) router.Middleware {
 			return Middleware(plugin.MustGet(s, records.Service), cfg, plugin.MustGet(s, base.App), plugin.MustGet(s, base.Masking), identity)
 		}), nil

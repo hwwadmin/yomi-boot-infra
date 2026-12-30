@@ -11,8 +11,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/event/cfg"
 	"github.com/hwwadmin/yomi-boot-infra/event/model"
 	"github.com/hwwadmin/yomi-boot-infra/event/repo"
-	"github.com/hwwadmin/yomi-boot-infra/eventkafka"
-	"github.com/hwwadmin/yomi-boot-infra/kafka"
+	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
 )
 
 type sequentialIDs int64
@@ -32,11 +31,11 @@ func TestReceiverRejectsOuterTransactionBeforeAck(t *testing.T) {
 	r := NewReceiver(in, dlq, runner, newTestLockFactory(t), newTestRedisService(t),
 		cfg.Runtime{ServiceName: "s", InboxDlqMaxRetry: 0}, &ids)
 	calls := 0
-	handle := eventkafka.Wrap(r, func(context.Context, Event) error { calls++; return nil })
-	msg := kafka.Message{Topic: "op", Value: []byte(`{"eventId":"outer","topic":"op","payload":"v"}`)}
+	handle := bindReceiver(r, func(context.Context, Event) error { calls++; return nil })
+	msg := wire.Delivery{Topic: "op", Value: []byte(`{"eventId":"outer","topic":"op","payload":"v"}`)}
 	rollback := errors.New("rollback")
 	err := runner.Run(ctx, func(tc context.Context) error {
-		if result := handle(tc, msg); result != kafka.ConsumeRetryManaged || calls != 0 {
+		if result := handle(tc, msg); result != wire.Retry || calls != 0 {
 			t.Errorf("外层事务尚未提交，不可确认或执行业务: result=%v calls=%d", result, calls)
 		}
 		return rollback
@@ -52,7 +51,7 @@ func TestReceiverRejectsOuterTransactionBeforeAck(t *testing.T) {
 		t.Fatalf("事务边界错误不应消耗死信预算: rows=%d err=%v", count, err)
 	}
 	for range 2 {
-		if result := handle(ctx, msg); result != kafka.AckOK() || calls != 1 {
+		if result := handle(ctx, msg); result != wire.Ack || calls != 1 {
 			t.Fatalf("正常投递及重复确认: result=%v calls=%d", result, calls)
 		}
 	}
@@ -88,8 +87,8 @@ func TestReceiverOnlyConfirmsDurableFailures(t *testing.T) {
 			ids := sequentialIDs(10)
 			r := NewReceiver(in, dlq, runner, newTestLockFactory(t), newTestRedisService(t), cfg.Runtime{ServiceName: "s", InboxDlqMaxRetry: 0}, &ids)
 			calls := 0
-			handler := eventkafka.Wrap(r, func(context.Context, Event) error { calls++; return errors.New("failed") })
-			msg := kafka.Message{Topic: "op", Value: []byte("{\"eventId\":\"current\",\"topic\":\"op\",\"payload\":\"value\"}")}
+			handler := bindReceiver(r, func(context.Context, Event) error { calls++; return errors.New("failed") })
+			msg := wire.Delivery{Topic: "op", Value: []byte("{\"eventId\":\"current\",\"topic\":\"op\",\"payload\":\"value\"}")}
 			result := handler(ctx, msg)
 			seen, err := in.Exists(ctx, "s", "current")
 			if err != nil || seen {
@@ -97,7 +96,7 @@ func TestReceiverOnlyConfirmsDurableFailures(t *testing.T) {
 			}
 			switch mode {
 			case "session":
-				if result != kafka.ConsumeRetryManaged || handler(ctx, msg) != kafka.ConsumeRetryManaged || calls != 0 {
+				if result != wire.Retry || handler(ctx, msg) != wire.Retry || calls != 0 {
 					t.Fatalf("未绑定事务时禁止执行或确认，结果=%v 调用=%d", result, calls)
 				}
 				if _, err := NewComponents(Deps{DB: db, TxExecutor: runner, IDGenerator: &ids}, Config{InboxEnabled: true}); !errors.Is(err, ErrTransactionMismatch) {
@@ -105,7 +104,7 @@ func TestReceiverOnlyConfirmsDurableFailures(t *testing.T) {
 				}
 				return
 			case "primary":
-				if result != kafka.ConsumeRetryManaged {
+				if result != wire.Retry {
 					t.Fatalf("无关主键冲突不能确认: %v", result)
 				}
 				var other model.SysEventInboxDlq
@@ -115,7 +114,7 @@ func TestReceiverOnlyConfirmsDurableFailures(t *testing.T) {
 				result = handler(ctx, msg)
 			}
 			var current model.SysEventInboxDlq
-			if err := dbtest.Read(db, &current, "delete_time IS NULL AND event_id = ?", "current"); err != nil || result != kafka.ConsumeOK || current.Payload != "value" {
+			if err := dbtest.Read(db, &current, "delete_time IS NULL AND event_id = ?", "current"); err != nil || result != wire.Ack || current.Payload != "value" {
 				t.Fatalf("应在死信落库后确认，result=%v row=%+v err=%v", result, current, err)
 			}
 			if mode == "deleted" && (current.Revision != 1 || current.ID != seed.ID) {
@@ -134,15 +133,15 @@ func TestInboxDlqUsesKafkaSourceTopic(t *testing.T) {
 	rt := cfg.Runtime{ServiceName: "orders", InboxDlqMaxRetry: 0, InboxDlqSize: 10}
 	r := NewReceiver(in, dlq, tx.NewLocalRunner(db), newTestLockFactory(t), newTestRedisService(t), rt, &ids)
 	var received Event
-	h := eventkafka.Wrap(r, func(_ context.Context, e Event) error {
+	h := bindReceiver(r, func(_ context.Context, e Event) error {
 		received = e
 		return errors.New("downstream unavailable")
 	})
-	msg := kafka.Message{Topic: "orders.v2", Value: []byte(`{"eventId":"order-1","topic":"orders.v1","payload":"abc"}`)}
+	msg := wire.Delivery{Topic: "orders.v2", Value: []byte(`{"eventId":"order-1","topic":"orders.v1","payload":"abc"}`)}
 	result := h(ctx, msg)
 	sink := &stubPublisher{}
 	d := NewInboxDlqHandler(rt, dlq, in, sink)
-	if err := d.processDlq(ctx); err != nil {
+	if err := d.ReplayBatch(ctx); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := dlq.Fetch(ctx, rt.ServiceName, 10, time.Now().Add(time.Hour))
@@ -150,7 +149,7 @@ func TestInboxDlqUsesKafkaSourceTopic(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Event{EventID: "order-1", Topic: msg.Topic, Payload: "abc"}
-	if result != kafka.ConsumeOK || received != want || sink.calls != 1 ||
+	if result != wire.Ack || received != want || sink.calls != 1 ||
 		sink.topic != msg.Topic || sink.published != want || len(pending) != 0 {
 		t.Fatalf("来源主题未贯穿消费与重投: result=%v received=%+v sink=%+v pending=%d", result, received, sink, len(pending))
 	}
@@ -164,8 +163,8 @@ func TestReceiverRetryBudgetIsolatedAfterOffsetReuse(t *testing.T) {
 	ids := sequentialIDs(600)
 	rt := cfg.Runtime{ServiceName: "orders", InboxDlqMaxRetry: 1, InboxDlqSize: 10}
 	r := NewReceiver(in, dlq, tx.NewLocalRunner(db), newTestLockFactory(t), newTestRedisService(t), rt, &ids)
-	h := eventkafka.Wrap(r, func(ctx context.Context, e Event) error { return errors.New("downstream unavailable") })
-	first := kafka.Message{Topic: "orders", Partition: 0, Offset: 0, Value: []byte(`{"eventId":"first","topic":"orders","payload":"A"}`)}
+	h := bindReceiver(r, func(ctx context.Context, e Event) error { return errors.New("downstream unavailable") })
+	first := wire.Delivery{Topic: "orders", Position: "kafka:0:0", Value: []byte(`{"eventId":"first","topic":"orders","payload":"A"}`)}
 	next := first
 	next.Value = []byte(`{"eventId":"second","topic":"orders","payload":"B"}`)
 	a := h(ctx, first)
@@ -174,14 +173,14 @@ func TestReceiverRetryBudgetIsolatedAfterOffsetReuse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a != kafka.ConsumeRetryManaged || b != kafka.ConsumeRetryManaged || len(rows) != 0 {
+	if a != wire.Retry || b != wire.Retry || len(rows) != 0 {
 		t.Fatalf("不同事件不应共用额度: first=%v second=%v dead=%d", a, b, len(rows))
 	}
-	if h(ctx, first) != kafka.ConsumeOK || h(ctx, next) != kafka.ConsumeOK {
+	if h(ctx, first) != wire.Ack || h(ctx, next) != wire.Ack {
 		t.Fatal("同一事件应累计计数，重置首条不应清除第二条")
 	}
-	next.Offset++
-	if h(ctx, next) != kafka.ConsumeRetryManaged {
+	next.Position = "kafka:0:1"
+	if h(ctx, next) != wire.Retry {
 		t.Fatal("相同事件换位点后应重新获得重试额度")
 	}
 }

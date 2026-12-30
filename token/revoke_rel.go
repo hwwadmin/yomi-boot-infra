@@ -5,10 +5,12 @@ package token
 
 import (
 	"context"
+
+	tokenapi "github.com/hwwadmin/yomi-boot-infra/token/contract"
 )
 
 // RevokeByRelIDs 为给定切片中所有唯一的关联主体 ID 撤销令牌
-func RevokeByRelIDs(ctx context.Context, tokenService TokenService, relIDs ...[]int64) error {
+func RevokeByRelIDs(ctx context.Context, tokenService tokenapi.TokenService, relIDs ...[]int64) error {
 	if tokenService == nil {
 		return nil
 	}

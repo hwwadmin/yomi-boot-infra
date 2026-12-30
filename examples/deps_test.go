@@ -17,12 +17,18 @@ func TestMinimalDependencies(t *testing.T) {
 		name               string
 		targets, forbidden []string
 	}{
+		{"contracts", []string{
+			infra + "eventapi/contract", infra + "redis/contract", infra + "token/contract", infra + "oss/contract",
+			infra + "kafka/contract", infra + "redisstream/contract", infra + "httprecord/contract", infra + "distlock/contract",
+			infra + "database/contract", infra + "ratelimit/contract",
+		}, append(db, runtimeWeb, kafka, redis, "github.com/aws/", "github.com/aliyun/", "github.com/go-redsync/", "github.com/panjf2000/", "github.com/go-viper/", "gopkg.in/yaml")},
+
+		{"ordinary-events", []string{infra + "event/normal"}, append(db, kafka, redis, infra+"database", infra+"distlock")},
 		{"redis", []string{infra + "redis/plugin", infra + "redis/contract"}, []string{infra + "distlock", "github.com/go-redsync/"}},
-		{"event-runtime", []string{infra + "event/plugin", infra + "event"}, []string{runtimeWeb, kafka, infra + "kafka"}},
+		{"event-runtime", []string{infra + "event/plugin", infra + "event"}, []string{runtimeWeb, kafka, infra + "kafka", redis, "github.com/go-redsync/"}},
 		{"events", []string{infra + "eventapi/contract"}, append(db, runtimeWeb, kafka, redis)},
 		{"record-runtime", []string{infra + "httprecord/plugin", infra + "httprecord", infra + "httprecord/contract"}, append(db, runtimeWeb, kafka, redis)},
-		{"record-kafka", []string{infra + "recordkafka/plugin"}, append(db, runtimeWeb, redis)},
-		{"record-stream", []string{infra + "recordstream/plugin"}, append(db, runtimeWeb, kafka)},
+		{"message-adapters", []string{infra + "eventkafka", infra + "recordkafka/plugin", infra + "recordstream/plugin"}, append(db, runtimeWeb, kafka, redis, "github.com/panjf2000/")},
 		{"record-http", []string{infra + "httprecord/recordhttp"}, append(db, kafka, redis, infra+"token")},
 		{"ratelimit", []string{infra + "ratelimit/plugin", infra + "ratelimit/contract"}, append(db, runtimeWeb, kafka)},
 		{"stream-worker", []string{"./stream-worker"}, append(db, runtimeWeb, kafka, infra+"oss")},

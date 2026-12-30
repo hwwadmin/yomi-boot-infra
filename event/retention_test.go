@@ -427,7 +427,7 @@ func TestRetentionRechecksDeadLettersBeforeDelete(t *testing.T) {
 		t.Fatalf("清理误删消费凭证: inserted=%v present=%v err=%v", inserted, present, err)
 	}
 	pub := &stubPublisher{}
-	if err := NewInboxDlqHandler(runtime, dlq, inbox, pub).processDlq(ctx); err != nil || pub.calls != 0 {
+	if err := NewInboxDlqHandler(runtime, dlq, inbox, pub).ReplayBatch(ctx); err != nil || pub.calls != 0 {
 		t.Fatalf("已消费事件被重投: calls=%d err=%v", pub.calls, err)
 	}
 }

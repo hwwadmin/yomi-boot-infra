@@ -10,19 +10,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hwwadmin/yomi-boot-infra/httprecord"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	records "github.com/hwwadmin/yomi-boot-infra/httprecord/contract"
 	httprecordplugin "github.com/hwwadmin/yomi-boot-infra/httprecord/plugin"
-	"github.com/hwwadmin/yomi-boot-infra/kafka"
 	broker "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	kafkarecord "github.com/hwwadmin/yomi-boot-infra/recordkafka/plugin"
 	streamrecord "github.com/hwwadmin/yomi-boot-infra/recordstream/plugin"
-	"github.com/hwwadmin/yomi-boot-infra/redisstream"
 	stream "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/appctx"
 	"github.com/hwwadmin/yomi-boot/boot/base"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/task"
 	"github.com/hwwadmin/yomi-boot/traceid"
@@ -79,7 +77,7 @@ func TestPublisherWorkerCannotReplaceSubscription(t *testing.T) {
 	if err := b.Remove(httprecordplugin.ConsumerName); err != nil {
 		t.Fatal(err)
 	}
-	spec := plugin.Spec{Enabled: true, Entry: plugin.Worker, Provides: []plugin.Port{records.Service.Port()}, New: func() plugin.Unit { panic("plan only") }}
+	spec := plugin.Spec{Enabled: true, Entry: plugin.Worker, Provides: []capability.Port{records.Service.Port()}, New: func() plugin.Unit { panic("plan only") }}
 	publisher := plugin.Fixed(httprecordplugin.Name, spec).ActivatedBy("http_record.enabled")
 	if err := b.Replace(httprecordplugin.Name, publisher); err != nil {
 		t.Fatal(err)
@@ -93,13 +91,13 @@ func TestCustomBackend(t *testing.T) {
 	var publisher, consumer int
 	custom := httprecordplugin.Backend{
 		Provider: " Custom ",
-		Publisher: func(httprecord.Config) (plugin.Spec, error) {
+		Publisher: func(httprecordplugin.BootConfig) (plugin.Spec, error) {
 			publisher++
 			return plugin.Value(records.Service, nil, func(context.Context, plugin.Scope) (accesslog.Service, error) {
 				return nil, errors.New("Build must not open resources")
 			}, nil), nil
 		},
-		Consumer: func(httprecord.Config) (plugin.Spec, error) {
+		Consumer: func(httprecordplugin.BootConfig) (plugin.Spec, error) {
 			consumer++
 			return plugin.Spec{}, errors.New("custom subscription needs a group")
 		},
@@ -120,14 +118,16 @@ func TestBackendSelection(t *testing.T) {
 		body, want string
 		kind       error
 	}{
+		{"provider: kafka, enabled: true, backend: {stream: invalid}", "stream", app.ErrConfig},
+		{"provider: redis_stream, consumer: {enabled: true}, backend: {topic: invalid}", "topic", app.ErrConfig},
 		{"provider: unknown, enabled: true", "unknown", app.ErrConfig},
-		{"provider: kafka, enabled: true, memory: {workers: -1}, consumer: {max_retry: -1}", "kafka.publish", app.ErrMissing},
-		{"provider: kafka, consumer: {enabled: true, max_retry: -1}", "max_retry", app.ErrConfig},
-		{"provider: redis_stream, enabled: true, consumer: {enabled: false, stream_start: invalid}", "stream.publish", app.ErrMissing},
-		{"provider: redis_stream, consumer: {enabled: true, stream_start: invalid}", "stream_start", app.ErrConfig},
-		{"provider: redis_stream, consumer: {enabled: true, max_retry: -1}, max_request_body_size: -1", "stream.subscriptions", app.ErrMissing},
-		{"enabled: true, memory: {workers: -1}", "workers", app.ErrConfig},
-		{"enabled: true, consumer: {enabled: true, max_retry: -1}", "record.handler", app.ErrMissing},
+		{"provider: kafka, enabled: true, backend: {max_retry: -1}", "kafka.publish", app.ErrMissing},
+		{"provider: kafka, consumer: {enabled: true}, backend: {max_retry: -1}", "max_retry", app.ErrConfig},
+		{"provider: redis_stream, enabled: true, consumer: {enabled: false}, backend: {stream_start: invalid}", "stream.publish", app.ErrMissing},
+		{"provider: redis_stream, consumer: {enabled: true}, backend: {stream_start: invalid}", "stream_start", app.ErrConfig},
+		{"provider: redis_stream, consumer: {enabled: true}, max_request_body_size: -1", "stream.subscriptions", app.ErrMissing},
+		{"enabled: true, backend: {workers: -1}", "workers", app.ErrConfig},
+		{"enabled: true, consumer: {enabled: true}", "record.handler", app.ErrMissing},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
 			_, err := recordBuilder(t, tc.body, kafkarecord.Backend(), streamrecord.Backend()).Build(t.Context())
@@ -165,7 +165,7 @@ const (
 
 type kafkaSub struct{}
 
-func (kafkaSub) Subscribe(_ context.Context, g task.Gate, id string, c kafka.ConsumerConfig, handler kafka.ConsumeHandler) error {
+func (kafkaSub) Subscribe(_ context.Context, g task.Gate, id string, c broker.ConsumerConfig, handler broker.ConsumeHandler) error {
 	if id != "httprecord" || len(c.Topics) != 1 || c.Topics[0] != "test-log" || c.GroupID != "worker-httprecord" || c.MaxHandlerRetries == nil || *c.MaxHandlerRetries != 0 {
 		return fmt.Errorf("subscription %s %+v", id, c)
 	}
@@ -173,7 +173,7 @@ func (kafkaSub) Subscribe(_ context.Context, g task.Gate, id string, c kafka.Con
 		if err := task.WaitReady(w.Intake, g.Ready()); err != nil {
 			return err
 		}
-		if handler(w.Active, kafka.Message{Value: []byte(payload)}) != kafka.ConsumeOK {
+		if handler(w.Active, broker.Message{Value: []byte(payload)}) != broker.ConsumeOK {
 			return errors.New("no Kafka ack")
 		}
 		<-w.Intake.Done()
@@ -183,7 +183,7 @@ func (kafkaSub) Subscribe(_ context.Context, g task.Gate, id string, c kafka.Con
 
 type streamSub struct{}
 
-func (streamSub) Subscribe(_ context.Context, g task.Gate, id string, c redisstream.GroupConfig, handler redisstream.Handler) error {
+func (streamSub) Subscribe(_ context.Context, g task.Gate, id string, c stream.GroupConfig, handler stream.Handler) error {
 	if id != "httprecord" || c.Stream != "test-log" || c.Group != "worker-httprecord" || !strings.HasPrefix(c.Consumer, "worker-") || c.Start != "$" {
 		return fmt.Errorf("subscription %s %+v", id, c)
 	}
@@ -191,7 +191,7 @@ func (streamSub) Subscribe(_ context.Context, g task.Gate, id string, c redisstr
 		if err := task.WaitReady(w.Intake, g.Ready()); err != nil {
 			return err
 		}
-		if handler(w.Active, redisstream.Entry{Values: map[string]string{redisstream.PayloadField: payload}}) != redisstream.HandleAck {
+		if handler(w.Active, stream.Entry{Values: map[string]string{stream.PayloadField: payload}}) != stream.HandleAck {
 			return errors.New("no Stream ack")
 		}
 		<-w.Intake.Done()
@@ -199,7 +199,7 @@ func (streamSub) Subscribe(_ context.Context, g task.Gate, id string, c redisstr
 	})
 }
 
-func provide[T any](id string, k plugin.Key[T], v T) plugin.Definition {
+func provide[T any](id string, k capability.Key[T], v T) plugin.Definition {
 	return plugin.Fixed(id, plugin.Value(k, nil, func(context.Context, plugin.Scope) (T, error) { return v, nil }, nil))
 }
 
@@ -208,11 +208,11 @@ func TestStandaloneRecordConsumer(t *testing.T) {
 		backend httprecordplugin.Backend
 		sub     plugin.Definition
 	}{
-		{kafkarecord.Backend(), provide[kafka.Subscriptions]("reader", broker.Consumers, kafkaSub{})},
-		{streamrecord.Backend(), provide[redisstream.Subscriptions]("reader", stream.Consumers, streamSub{})},
+		{kafkarecord.Backend(), provide[broker.Subscriptions]("reader", broker.Consumers, kafkaSub{})},
+		{streamrecord.Backend(), provide[stream.Subscriptions]("reader", stream.Consumers, streamSub{})},
 	} {
 		t.Run(tc.backend.Provider, func(t *testing.T) {
-			b := recordBuilder(t, "provider: "+tc.backend.Provider+", kafka_topic: test-log, stream: test-log, consumer: {enabled: true, max_retry: 0, stream_start: '$'}", tc.backend)
+			b := recordBuilder(t, "provider: "+tc.backend.Provider+", consumer: {enabled: true}, backend: "+recordOptions(tc.backend), tc.backend)
 			if err := b.Remove(httprecordplugin.Name); err != nil {
 				t.Fatal(err)
 			}
@@ -244,17 +244,17 @@ func TestStandaloneRecordConsumer(t *testing.T) {
 }
 
 type kafkaSender struct {
-	kafka.Sender
+	broker.Sender
 	destination string
 }
 
-func (s *kafkaSender) PublishAsync(_ context.Context, req kafka.PublishRequest) error {
+func (s *kafkaSender) PublishAsync(_ context.Context, req broker.PublishRequest) error {
 	s.destination = req.Topic
 	return nil
 }
 
 type streamSender struct {
-	redisstream.Sender
+	stream.Sender
 	destination string
 }
 
@@ -270,16 +270,16 @@ func TestStandaloneRecordPublisher(t *testing.T) {
 		sender      plugin.Definition
 		destination *string
 	}{
-		{kafkarecord.Backend(), provide[kafka.Sender]("writer", broker.Publish, k), &k.destination},
-		{streamrecord.Backend(), provide[redisstream.Sender]("writer", stream.Publish, r), &r.destination},
+		{kafkarecord.Backend(), provide[broker.Sender]("writer", broker.Publish, k), &k.destination},
+		{streamrecord.Backend(), provide[stream.Sender]("writer", stream.Publish, r), &r.destination},
 	} {
 		t.Run(tc.backend.Provider, func(t *testing.T) {
-			b := recordBuilder(t, "enabled: true, provider: "+tc.backend.Provider+", kafka_topic: test-log, stream: test-log", tc.backend)
+			b := recordBuilder(t, "enabled: true, provider: "+tc.backend.Provider+", backend: "+recordOptions(tc.backend), tc.backend)
 			if err := b.Remove(httprecordplugin.ConsumerName); err != nil {
 				t.Fatal(err)
 			}
 			var runtime *app.Runtime
-			send := plugin.Job("send", []plugin.Port{records.Service.Port()}, func(s plugin.Scope) plugin.StartFunc {
+			send := plugin.Job("send", []capability.Port{records.Service.Port()}, func(s plugin.Scope) plugin.StartFunc {
 				service := plugin.MustGet(s, records.Service)
 				return func(_ context.Context, g plugin.Tasks) error {
 					return g.Loop("once", func(w plugin.Work) error {
@@ -304,4 +304,11 @@ func TestStandaloneRecordPublisher(t *testing.T) {
 			}
 		})
 	}
+}
+
+func recordOptions(b httprecordplugin.Backend) string {
+	if b.Provider == "kafka" {
+		return "{topic: test-log, max_retry: 0}"
+	}
+	return "{stream: test-log, stream_start: '$'}"
 }

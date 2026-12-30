@@ -13,6 +13,7 @@ import (
 
 	redisv9 "github.com/redis/go-redis/v9"
 
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/metrics/meter"
 )
@@ -62,15 +63,15 @@ func TestDefaultPublisherRetainsUnreadAndPendingAcrossBacklog(t *testing.T) {
 	if msg := read("unread"); msg.ID != first {
 		t.Errorf("未读消息被裁剪: got=%s want=%s", msg.ID, first)
 	}
-	cfg, err := NewConsumerManager(client, rt).resolveGroupConfig(GroupConfig{Stream: stream, Group: "pending", Consumer: "two", ClaimMinIdle: time.Millisecond})
+	cfg, err := NewConsumerManager(client, rt).resolveGroupConfig(streamapi.GroupConfig{Stream: stream, Group: "pending", Consumer: "two", ClaimMinIdle: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := &consumer{client: client, runtime: rt, cfg: cfg}
 	var replayed string
-	c.claimPending(ctx, func(_ context.Context, entry Entry) HandleResult {
+	c.claimPending(ctx, func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
 		replayed = entry.ID
-		return HandleAck
+		return streamapi.HandleAck
 	})
 	if replayed != first {
 		t.Fatalf("待确认的消息未重投: got=%s want=%s", replayed, first)
@@ -89,9 +90,9 @@ func TestConsumerRecreatesMissingGroupWithoutSkippingGap(t *testing.T) {
 	defer func() { _ = components.Close() }()
 	const stream = "recreate"
 	got := make(chan string, 4)
-	err = components.Consumer.Start(ctx, "record", GroupConfig{Stream: stream, Group: "g", Consumer: "worker", Start: "$"}, func(_ context.Context, e Entry) HandleResult {
+	err = components.Consumer.Start(ctx, "record", streamapi.GroupConfig{Stream: stream, Group: "g", Consumer: "worker", Start: "$"}, func(_ context.Context, e streamapi.Entry) streamapi.HandleResult {
 		got <- string(e.Payload())
-		return HandleAck
+		return streamapi.HandleAck
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +125,7 @@ func TestConsumerRecreatesMissingGroupWithoutSkippingGap(t *testing.T) {
 	// 在同一 Redis 事务中重建流并写入消息，确保消费组恢复前已经有新消息。
 	if _, err := client.TxPipelined(ctx, func(pipe redisv9.Pipeliner) error {
 		pipe.Del(ctx, stream)
-		pipe.XAdd(ctx, &redisv9.XAddArgs{Stream: stream, Values: map[string]any{PayloadField: "during"}})
+		pipe.XAdd(ctx, &redisv9.XAddArgs{Stream: stream, Values: map[string]any{streamapi.PayloadField: "during"}})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -155,17 +156,17 @@ func TestConsumerDoesNotClaimItsActiveBatch(t *testing.T) {
 	slow := make(chan struct{}, 1)
 	release := make(chan struct{})
 	var calls atomic.Int32
-	err = components.Consumer.Start(ctx, "one", GroupConfig{Stream: stream, Group: "g", Consumer: "one", Start: "0"}, func(ctx context.Context, e Entry) HandleResult {
+	err = components.Consumer.Start(ctx, "one", streamapi.GroupConfig{Stream: stream, Group: "g", Consumer: "one", Start: "0"}, func(ctx context.Context, e streamapi.Entry) streamapi.HandleResult {
 		calls.Add(1)
 		if string(e.Payload()) == "dead" {
-			return HandleDead
+			return streamapi.HandleDead
 		}
 		slow <- struct{}{}
 		select {
 		case <-ctx.Done():
-			return HandleRetry
+			return streamapi.HandleRetry
 		case <-release:
-			return HandleAck
+			return streamapi.HandleAck
 		}
 	})
 	if err != nil {
@@ -225,19 +226,19 @@ func TestConsumer_AckFlow(t *testing.T) {
 
 	var got atomic.Int32
 	done := make(chan struct{})
-	err = components.Consumer.Start(ctx, "c1", GroupConfig{
+	err = components.Consumer.Start(ctx, "c1", streamapi.GroupConfig{
 		Stream:   "demo",
 		Group:    "g1",
 		Consumer: "worker-1",
 		Start:    "0",
-	}, func(_ context.Context, entry Entry) HandleResult {
+	}, func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
 		if string(entry.Payload()) != "hello" {
 			t.Errorf("payload=%q", entry.Payload())
-			return HandleDead
+			return streamapi.HandleDead
 		}
 		got.Add(1)
 		close(done)
-		return HandleAck
+		return streamapi.HandleAck
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -297,21 +298,21 @@ func TestConsumer_RetryLeavesPELAndContinues(t *testing.T) {
 
 	var retrySeen atomic.Bool
 	secondDone := make(chan struct{})
-	err = components.Consumer.Start(ctx, "c-retry", GroupConfig{
+	err = components.Consumer.Start(ctx, "c-retry", streamapi.GroupConfig{
 		Stream:   "orders",
 		Group:    "g-retry",
 		Consumer: "w1",
 		Start:    "0",
-	}, func(_ context.Context, entry Entry) HandleResult {
+	}, func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
 		switch string(entry.Payload()) {
 		case "first":
 			retrySeen.Store(true)
-			return HandleRetry
+			return streamapi.HandleRetry
 		case "second":
 			close(secondDone)
-			return HandleAck
+			return streamapi.HandleAck
 		default:
-			return HandleDead
+			return streamapi.HandleDead
 		}
 	})
 	if err != nil {
@@ -374,17 +375,17 @@ func TestConsumer_Dead(t *testing.T) {
 	defer cancel()
 
 	done := make(chan struct{})
-	err = components.Consumer.Start(ctx, "c-dead", GroupConfig{
+	err = components.Consumer.Start(ctx, "c-dead", streamapi.GroupConfig{
 		Stream:   "orders",
 		Group:    "g-dead",
 		Consumer: "w1",
 		Start:    "0",
-	}, func(_ context.Context, entry Entry) HandleResult {
-		entry.Values[PayloadField] = "converted"
+	}, func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
+		entry.Values[streamapi.PayloadField] = "converted"
 		delete(entry.Values, "_original_id")
 		entry.Values["scratch"] = "transient"
 		close(done)
-		return HandleDead
+		return streamapi.HandleDead
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -392,9 +393,9 @@ func TestConsumer_Dead(t *testing.T) {
 
 	// 业务字段与旧版扁平 meta 名冲突时仍应保留业务值
 	if _, err := components.Publisher.Add(ctx, "orders", map[string]string{
-		PayloadField:   "bad",
-		"_original_id": "biz-keep",
-		"_dead_from":   "biz-keep",
+		streamapi.PayloadField: "bad",
+		"_original_id":         "biz-keep",
+		"_dead_from":           "biz-keep",
 	}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -410,7 +411,7 @@ func TestConsumer_Dead(t *testing.T) {
 		msgs, err := client.XRange(ctx, "orders_dead", "-", "+").Result()
 		if err == nil && len(msgs) >= 1 {
 			msg := msgs[0]
-			if _, added := msg.Values["scratch"]; added || msg.Values[PayloadField] != "bad" {
+			if _, added := msg.Values["scratch"]; added || msg.Values[streamapi.PayloadField] != "bad" {
 				t.Fatalf("死信被处理器修改: %v", msg.Values)
 			}
 			if got, _ := msg.Values["_original_id"].(string); got != "biz-keep" {
@@ -419,7 +420,7 @@ func TestConsumer_Dead(t *testing.T) {
 			if got, _ := msg.Values["_dead_from"].(string); got != "biz-keep" {
 				t.Fatalf("_dead_from overwritten: %q", got)
 			}
-			metaRaw, _ := msg.Values[DeadMetaField].(string)
+			metaRaw, _ := msg.Values[streamapi.DeadMetaField].(string)
 			if metaRaw == "" {
 				t.Fatal("expected DeadMetaField in dead message")
 			}
@@ -464,16 +465,16 @@ func TestConsumer_BatchAckClearsPending(t *testing.T) {
 	const n = 5
 	var got atomic.Int32
 	done := make(chan struct{})
-	err = components.Consumer.Start(ctx, "c-batch", GroupConfig{
+	err = components.Consumer.Start(ctx, "c-batch", streamapi.GroupConfig{
 		Stream:   "batch",
 		Group:    "g-batch",
 		Consumer: "w1",
 		Start:    "0",
-	}, func(_ context.Context, _ Entry) HandleResult {
+	}, func(_ context.Context, _ streamapi.Entry) streamapi.HandleResult {
 		if got.Add(1) == n {
 			close(done)
 		}
-		return HandleAck
+		return streamapi.HandleAck
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -550,15 +551,15 @@ func TestConsumer_StopTimeoutWhenHandlerBlocks(t *testing.T) {
 	ctx := context.Background()
 	started := make(chan struct{})
 	release := make(chan struct{})
-	err = components.Consumer.Start(ctx, "c-block", GroupConfig{
+	err = components.Consumer.Start(ctx, "c-block", streamapi.GroupConfig{
 		Stream:   "block",
 		Group:    "g-block",
 		Consumer: "w1",
 		Start:    "0",
-	}, func(_ context.Context, _ Entry) HandleResult {
+	}, func(_ context.Context, _ streamapi.Entry) streamapi.HandleResult {
 		close(started)
 		<-release // 故意不响应 ctx，模拟阻塞 I/O
-		return HandleAck
+		return streamapi.HandleAck
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -581,13 +582,13 @@ func TestConsumer_StopTimeoutWhenHandlerBlocks(t *testing.T) {
 	}
 
 	// Stop 超时后同 id 不可再 Start（orphan 仍存活）
-	err = components.Consumer.Start(ctx, "c-block", GroupConfig{
+	err = components.Consumer.Start(ctx, "c-block", streamapi.GroupConfig{
 		Stream:   "block",
 		Group:    "g-block",
 		Consumer: "w1",
 		Start:    "0",
-	}, func(_ context.Context, _ Entry) HandleResult {
-		return HandleAck
+	}, func(_ context.Context, _ streamapi.Entry) streamapi.HandleResult {
+		return streamapi.HandleAck
 	})
 	if err == nil {
 		t.Fatal("expected Start to fail while orphan consumer still running")
@@ -596,13 +597,13 @@ func TestConsumer_StopTimeoutWhenHandlerBlocks(t *testing.T) {
 	close(release)
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		err = components.Consumer.Start(ctx, "c-block", GroupConfig{
+		err = components.Consumer.Start(ctx, "c-block", streamapi.GroupConfig{
 			Stream:   "block",
 			Group:    "g-block",
 			Consumer: "w2",
 			Start:    "0",
-		}, func(_ context.Context, _ Entry) HandleResult {
-			return HandleAck
+		}, func(_ context.Context, _ streamapi.Entry) streamapi.HandleResult {
+			return streamapi.HandleAck
 		})
 		if err == nil {
 			return
@@ -635,13 +636,13 @@ func TestConsumer_StartFailsAfterClose(t *testing.T) {
 		t.Fatalf("Close idempotent: %v", err)
 	}
 
-	err = components.Consumer.Start(context.Background(), "after-close", GroupConfig{
+	err = components.Consumer.Start(context.Background(), "after-close", streamapi.GroupConfig{
 		Stream:   "s",
 		Group:    "g",
 		Consumer: "w",
 		Start:    "0",
-	}, func(_ context.Context, _ Entry) HandleResult {
-		return HandleAck
+	}, func(_ context.Context, _ streamapi.Entry) streamapi.HandleResult {
+		return streamapi.HandleAck
 	})
 	if err == nil {
 		t.Fatal("expected Start to fail after Close")
@@ -662,13 +663,13 @@ func TestConsumer_StartFailsWhenRedisUnavailable(t *testing.T) {
 	}
 	defer func() { _ = components.Close() }()
 
-	err = components.Consumer.Start(context.Background(), "c-fail", GroupConfig{
+	err = components.Consumer.Start(context.Background(), "c-fail", streamapi.GroupConfig{
 		Stream:   "s",
 		Group:    "g",
 		Consumer: "w",
 		Start:    "0",
-	}, func(_ context.Context, _ Entry) HandleResult {
-		return HandleAck
+	}, func(_ context.Context, _ streamapi.Entry) streamapi.HandleResult {
+		return streamapi.HandleAck
 	})
 	if err == nil {
 		t.Fatal("expected Start to fail when Redis unavailable")
@@ -695,13 +696,13 @@ func TestConsumer_StartSucceedsWhenGroupExists(t *testing.T) {
 	}
 	defer func() { _ = components.Close() }()
 
-	err = components.Consumer.Start(ctx, "c-exists", GroupConfig{
+	err = components.Consumer.Start(ctx, "c-exists", streamapi.GroupConfig{
 		Stream:   "exists",
 		Group:    "g1",
 		Consumer: "w1",
 		Start:    "0",
-	}, func(_ context.Context, _ Entry) HandleResult {
-		return HandleAck
+	}, func(_ context.Context, _ streamapi.Entry) streamapi.HandleResult {
+		return streamapi.HandleAck
 	})
 	if err != nil {
 		t.Fatalf("Start with existing group: %v", err)
@@ -731,7 +732,7 @@ func TestConsumer_RunPanicExitsWithoutDeadlock(t *testing.T) {
 	go func() {
 		defer close(done)
 		defer func() { _ = recover() }() // run 体内的 panic 预期穿透 defer 栈向外传播，测试侧接住
-		_ = c.run(ctx, func(_ context.Context, _ Entry) HandleResult { return HandleAck })
+		_ = c.run(ctx, func(_ context.Context, _ streamapi.Entry) streamapi.HandleResult { return streamapi.HandleAck })
 	}()
 
 	select {
@@ -754,7 +755,7 @@ func TestConsumer_ClaimPending(t *testing.T) {
 	}
 	id, err := client.XAdd(ctx, &redisv9.XAddArgs{
 		Stream: stream,
-		Values: map[string]any{PayloadField: "x"},
+		Values: map[string]any{streamapi.PayloadField: "x"},
 	}).Result()
 	if err != nil {
 		t.Fatalf("XAdd: %v", err)
@@ -790,15 +791,15 @@ func TestConsumer_ClaimPending(t *testing.T) {
 	defer cancel()
 
 	done := make(chan string, 1)
-	err = components.Consumer.Start(runCtx, "claimer", GroupConfig{
+	err = components.Consumer.Start(runCtx, "claimer", streamapi.GroupConfig{
 		Stream:       stream,
 		Group:        group,
 		Consumer:     "new-worker",
 		Start:        "0",
 		ClaimMinIdle: time.Millisecond,
-	}, func(_ context.Context, entry Entry) HandleResult {
+	}, func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
 		done <- entry.ID
-		return HandleAck
+		return streamapi.HandleAck
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -831,7 +832,7 @@ func TestConsumer_ClaimLoopTickerReclaimsPending(t *testing.T) {
 	}
 	id, err := client.XAdd(ctx, &redisv9.XAddArgs{
 		Stream: stream,
-		Values: map[string]any{PayloadField: "x"},
+		Values: map[string]any{streamapi.PayloadField: "x"},
 	}).Result()
 	if err != nil {
 		t.Fatalf("XAdd: %v", err)
@@ -868,25 +869,25 @@ func TestConsumer_ClaimLoopTickerReclaimsPending(t *testing.T) {
 	var mu sync.Mutex
 	deliveries := make(map[string]int)
 	reclaimed := make(chan string, 1)
-	err = components.Consumer.Start(runCtx, "claimer-tick", GroupConfig{
+	err = components.Consumer.Start(runCtx, "claimer-tick", streamapi.GroupConfig{
 		Stream:   stream,
 		Group:    group,
 		Consumer: "w1",
 		Start:    "0",
-	}, func(_ context.Context, entry Entry) HandleResult {
+	}, func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
 		mu.Lock()
 		deliveries[entry.ID]++
 		n := deliveries[entry.ID]
 		mu.Unlock()
 		if n == 1 {
 			// 首次投递不确认，留在 PEL 等待下一轮回收。
-			return HandleRetry
+			return streamapi.HandleRetry
 		}
 		select {
 		case reclaimed <- entry.ID:
 		default:
 		}
-		return HandleAck
+		return streamapi.HandleAck
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)

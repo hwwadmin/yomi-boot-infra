@@ -14,6 +14,7 @@ import (
 	redisv9 "github.com/redis/go-redis/v9"
 
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 )
 
@@ -22,7 +23,7 @@ func TestStart_executesTaskAndStops(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -63,7 +64,7 @@ func TestRun_frequencyLockHeldByOther(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -97,7 +98,7 @@ func TestRun_execLockHeldByOther(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -140,7 +141,7 @@ func TestRun_tickErrorBacksOffUntilCtxDone(t *testing.T) {
 	})
 	defer func() { _ = client.Close() }()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestRun_taskErrorContinues(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -192,7 +193,7 @@ func TestRun_successContinues(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}

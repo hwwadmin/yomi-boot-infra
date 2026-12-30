@@ -9,32 +9,16 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot-infra/worker"
 	"github.com/hwwadmin/yomi-boot/appctx"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/logger"
 )
 
-// Sender 只授予 Kafka 消息发送权限。
-// 同步调用返回后可以复用请求缓冲区。超时或取消时，在途消息的投递结果仍可能未知。
-type Sender interface {
-	// Publish 向指定主题发布一条消息。相同内容的消息键进入同一分区；nil 键按轮询分散
-	Publish(ctx context.Context, req PublishRequest) error
-	// PublishBatch 批量发布多条消息
-	PublishBatch(ctx context.Context, reqs []PublishRequest) error
-	// PublishJSON 将对象序列化为 JSON 后发布到指定主题
-	PublishJSON(ctx context.Context, topic string, key string, value any) error
-	// PublishAsync 异步入队发布；入队等待受 submit_timeout_seconds 约束，入队失败直接返回错误；成功仅表示任务已入队，不代表 Kafka 已确认
-	PublishAsync(ctx context.Context, req PublishRequest) error
-	// PublishBatchAsync 异步入队批量发布；入队失败直接返回错误，策略同 PublishAsync
-	PublishBatchAsync(ctx context.Context, reqs []PublishRequest) error
-	// PublishJSONAsync 序列化 JSON 后异步入队发布；入队失败直接返回错误，策略同 PublishAsync
-	PublishJSONAsync(ctx context.Context, topic string, key string, value any) error
-}
-
 // PublisherService 由拥有底层连接的组件持有。
 type PublisherService interface {
-	Sender
+	kafkaapi.Sender
 	// Close 释放生产者连接
 	Close() error
 }
@@ -43,16 +27,6 @@ type PublisherService interface {
 type ManagedPublisher interface {
 	PublisherService
 	Drain(context.Context) error
-}
-
-// RequireBrokerAck 校验同步发布返回成功时是否已得到 broker 确认。
-// 事件组件的自定义发布者也必须显式声明此能力，普通 Kafka 发布不受限制。
-func RequireBrokerAck(p Sender) error {
-	provider, ok := p.(interface{ WaitsForAck() bool })
-	if !ok || !provider.WaitsForAck() {
-		return errs.Sentinel(ErrBrokerAckRequired)
-	}
-	return nil
 }
 
 func (p *syncPublisher) WaitsForAck() bool {
@@ -123,12 +97,12 @@ func newSyncPublisher(writer *kafkago.Writer) PublisherService {
 }
 
 // Publish 向指定主题发布一条消息
-func (p *syncPublisher) Publish(ctx context.Context, req PublishRequest) error {
-	return p.PublishBatch(ctx, []PublishRequest{req})
+func (p *syncPublisher) Publish(ctx context.Context, req kafkaapi.PublishRequest) error {
+	return p.PublishBatch(ctx, []kafkaapi.PublishRequest{req})
 }
 
 // PublishBatch 批量发布多条消息
-func (p *syncPublisher) PublishBatch(ctx context.Context, reqs []PublishRequest) error {
+func (p *syncPublisher) PublishBatch(ctx context.Context, reqs []kafkaapi.PublishRequest) error {
 	if len(reqs) == 0 {
 		return nil
 	}
@@ -160,7 +134,7 @@ func (p *syncPublisher) PublishJSON(ctx context.Context, topic string, key strin
 		keyBytes = []byte(key)
 	}
 
-	return p.Publish(ctx, PublishRequest{
+	return p.Publish(ctx, kafkaapi.PublishRequest{
 		Topic: topic,
 		Key:   keyBytes,
 		Value: payload,
@@ -168,12 +142,12 @@ func (p *syncPublisher) PublishJSON(ctx context.Context, topic string, key strin
 }
 
 // PublishAsync 异步入队发布；无工作池时退化为同步发布
-func (p *syncPublisher) PublishAsync(ctx context.Context, req PublishRequest) error {
+func (p *syncPublisher) PublishAsync(ctx context.Context, req kafkaapi.PublishRequest) error {
 	return p.Publish(ctx, req)
 }
 
 // PublishBatchAsync 异步入队批量发布；无工作池时退化为同步发布
-func (p *syncPublisher) PublishBatchAsync(ctx context.Context, reqs []PublishRequest) error {
+func (p *syncPublisher) PublishBatchAsync(ctx context.Context, reqs []kafkaapi.PublishRequest) error {
 	return p.PublishBatch(ctx, reqs)
 }
 
@@ -271,7 +245,7 @@ func requiredAcksFromConfig(value int) kafkago.RequiredAcks {
 }
 
 // validatePublishRequest 校验消息发布请求参数
-func validatePublishRequest(req PublishRequest) error {
+func validatePublishRequest(req kafkaapi.PublishRequest) error {
 	if req.Topic == "" {
 		return errs.New("kafka topic 不能为空")
 	}
@@ -282,7 +256,7 @@ func validatePublishRequest(req PublishRequest) error {
 }
 
 // toKafkaMessage 复制所有字节切片。WriteMessages 因取消提前返回后，writer 仍可能发送在途批次。
-func toKafkaMessage(req PublishRequest) kafkago.Message {
+func toKafkaMessage(req kafkaapi.PublishRequest) kafkago.Message {
 	return kafkago.Message{
 		Topic:   req.Topic,
 		Key:     cloneBytes(req.Key),
@@ -292,7 +266,7 @@ func toKafkaMessage(req PublishRequest) kafkago.Message {
 }
 
 // toKafkaHeaders 将业务消息头转换为 kafka-go 消息头
-func toKafkaHeaders(headers []Header) []kafkago.Header {
+func toKafkaHeaders(headers []kafkaapi.Header) []kafkago.Header {
 	if len(headers) == 0 {
 		return nil
 	}

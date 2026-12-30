@@ -5,6 +5,7 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/kafka"
 	broker "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
@@ -17,7 +18,7 @@ func PublisherDefinition() plugin.Definition {
 		}
 		return plugin.Spec{
 			Enabled:  true,
-			Provides: []plugin.Port{broker.Publish.Port()},
+			Provides: []capability.Port{broker.Publish.Port()},
 			New: func() plugin.Unit {
 				return &publisherUnit{config: c.ToPublisherConfig()}
 			},
@@ -31,9 +32,9 @@ type publisherUnit struct {
 }
 
 // 保留确认语义，但不向调用方暴露 Close 和 Drain。
-type sender struct{ kafka.Sender }
+type sender struct{ broker.Sender }
 
-func (s sender) WaitsForAck() bool { return kafka.RequireBrokerAck(s.Sender) == nil }
+func (s sender) WaitsForAck() bool { return broker.RequireBrokerAck(s.Sender) == nil }
 
 func (u *publisherUnit) Init(ctx context.Context, s plugin.Scope) error {
 	pub, err := kafka.NewPublisher(ctx, u.config)
@@ -41,7 +42,7 @@ func (u *publisherUnit) Init(ctx context.Context, s plugin.Scope) error {
 		return err
 	}
 	u.pub = pub
-	return plugin.Provide[kafka.Sender](s, broker.Publish, sender{pub})
+	return plugin.Provide[broker.Sender](s, broker.Publish, sender{pub})
 }
 
 func (u *publisherUnit) Drain(ctx context.Context) error { return u.pub.Drain(ctx) }

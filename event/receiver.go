@@ -10,10 +10,10 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
 	"github.com/hwwadmin/yomi-boot-infra/event/cfg"
+	"github.com/hwwadmin/yomi-boot-infra/event/internal/message"
 	"github.com/hwwadmin/yomi-boot-infra/event/model"
 	"github.com/hwwadmin/yomi-boot-infra/event/repo"
 	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
-	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake"
 	"github.com/hwwadmin/yomi-boot/appctx"
 	"github.com/hwwadmin/yomi-boot/errs"
@@ -26,7 +26,7 @@ type Receiver struct {
 	inboxDlqRepo *repo.InboxDlqRepo
 	txExecutor   tx.Executor
 	lockFactory  distlock.DistLockFactory
-	redis        yomiredis.RedisService
+	redis        RetryStore
 	cfg          cfg.Runtime
 	idGen        snowflake.Generator
 }
@@ -37,7 +37,7 @@ func NewReceiver(
 	inboxDlqRepo *repo.InboxDlqRepo,
 	txExecutor tx.Executor,
 	lockFactory distlock.DistLockFactory,
-	redisService yomiredis.RedisService,
+	redisService RetryStore,
 	runtime cfg.Runtime,
 	idGen snowflake.Generator,
 ) *Receiver {
@@ -103,14 +103,14 @@ func (r *Receiver) Receive(ctx context.Context, msg wire.Delivery, fn wire.Handl
 		return wire.Drop
 	}
 
-	evt, ok := ParseAndValidate(msg.Value, true)
+	evt, ok := message.ParseAndValidate(msg.Value, true)
 	if !ok {
 		return wire.Drop
 	}
 
 	// 迁移主题后正文可能仍携带旧路由。业务处理、持久化和重投统一使用实际来源。
 	if msg.Topic != "" && evt.Topic != msg.Topic {
-		if columnTooLong(msg.Topic, maxTopicLen) {
+		if columnTooLong(msg.Topic, message.MaxTopicLen) {
 			logger.Error(ctx, "[消息队列事件]来源主题超过列宽，保留消息等待处理", "topic", msg.Topic)
 			return wire.Retry
 		}
@@ -201,7 +201,7 @@ func (r *Receiver) Receive(ctx context.Context, msg wire.Delivery, fn wire.Handl
 		if err := r.inboxRepo.Insert(txCtx, inbox); err != nil {
 			return err
 		}
-		if err := invokeEventHandler(fn, txCtx, evt); err != nil {
+		if err := message.Invoke(fn, txCtx, evt); err != nil {
 			// 业务子请求超时仍受收件箱重试预算约束。停机、失锁和事务自身的超时不消耗额度。
 			businessTimeout = txCtx.Err() == nil && errs.Is(err, context.DeadlineExceeded)
 			return err
@@ -256,16 +256,6 @@ func (r *Receiver) Receive(ctx context.Context, msg wire.Delivery, fn wire.Handl
 	default:
 		return wire.Retry
 	}
-}
-
-// invokeEventHandler 调用业务处理函数并捕获 panic，转为可记账的普通错误
-func invokeEventHandler(fn func(ctx context.Context, evt Event) error, ctx context.Context, evt Event) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = errs.Newf("事件处理 panic: %v", r)
-		}
-	}()
-	return fn(ctx, evt)
 }
 
 // trackInboxRetries 返回是否需要累计业务失败次数。负数表示无限重试，不访问 Redis。

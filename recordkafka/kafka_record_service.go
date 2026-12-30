@@ -9,13 +9,13 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/recordwire"
-	yomikafka "github.com/hwwadmin/yomi-boot-infra/kafka"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot/logger"
 )
 
 // KafkaHttpRecordService 通过 Kafka 异步发布 HTTP 访问记录
 type KafkaHttpRecordService struct {
-	publisher yomikafka.Sender
+	publisher kafkaapi.Sender
 	topic     string
 }
 
@@ -23,7 +23,7 @@ var _ accesslog.Service = (*KafkaHttpRecordService)(nil)
 
 // NewKafkaHttpRecordService 创建 Kafka HTTP 访问记录服务
 // publisher 与 topic 为必填依赖，缺失时启动期 fail-fast
-func NewKafkaHttpRecordService(publisher yomikafka.Sender, topic string) *KafkaHttpRecordService {
+func NewKafkaHttpRecordService(publisher kafkaapi.Sender, topic string) *KafkaHttpRecordService {
 	if publisher == nil {
 		panic("httprecord: NewKafkaHttpRecordService publisher 不能为 nil")
 	}
@@ -55,7 +55,7 @@ func (s *KafkaHttpRecordService) Handle(ctx context.Context, record *accesslog.R
 		return
 	}
 
-	req := yomikafka.PublishRequest{
+	req := kafkaapi.PublishRequest{
 		Topic: s.topic,
 		Value: payload,
 	}

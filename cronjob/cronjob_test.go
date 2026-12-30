@@ -14,6 +14,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 )
 
@@ -41,7 +42,7 @@ func TestSpecParser_DefaultTimezoneFollowsProcessLocal(t *testing.T) {
 func TestJob_validate(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -118,7 +119,7 @@ func TestMustStart_invalidPanics(t *testing.T) {
 func TestStart_malformedTZSpecDoesNotPanic(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -146,7 +147,7 @@ func TestStart_malformedTZSpecDoesNotPanic(t *testing.T) {
 func TestStart_executesHandler(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -183,7 +184,7 @@ func TestStart_executesHandler(t *testing.T) {
 func TestStart_contextCancelStops(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -221,7 +222,7 @@ func TestStart_contextCancelStops(t *testing.T) {
 func TestStart_doneClosesAfterCancel(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -246,7 +247,7 @@ func TestStart_doneClosesAfterCancel(t *testing.T) {
 func TestStart_duplicateNameRejected(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -294,7 +295,7 @@ func TestStart_duplicateNameRejected(t *testing.T) {
 func TestMustStart_duplicateNamePanics(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -323,7 +324,7 @@ func TestMustStart_duplicateNamePanics(t *testing.T) {
 func TestFire_skipWhenLockHeld(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -350,7 +351,7 @@ func TestFire_skipWhenLockHeld(t *testing.T) {
 func TestFire_runsWhenLockFree(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -369,7 +370,7 @@ func TestFire_runsWhenLockFree(t *testing.T) {
 func TestFire_handlerErrorDoesNotPanic(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -392,7 +393,7 @@ func TestFire_handlerErrorDoesNotPanic(t *testing.T) {
 func TestFire_handlerPanicDoesNotCrash(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -415,7 +416,7 @@ func TestFire_handlerPanicDoesNotCrash(t *testing.T) {
 func TestFire_cancelsHandlerOnMaxRunDuration(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -446,7 +447,7 @@ func TestFire_cancelsHandlerOnMaxRunDuration(t *testing.T) {
 func TestFire_zeroMaxRunDurationIgnoresFactoryDefault(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client,
+	factory, err := redislock.NewFactory(client,
 		distlock.WithDefaultLockOptions(
 			distlock.WithMaxHoldDuration(150*time.Millisecond),
 			distlock.WithWatchdogInterval(50*time.Millisecond),
@@ -501,7 +502,7 @@ func TestJobNameRegistry(t *testing.T) {
 func TestMustStart_success(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}

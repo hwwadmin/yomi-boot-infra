@@ -6,13 +6,13 @@ package redis
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	redisv9 "github.com/redis/go-redis/v9"
 
+	cache "github.com/hwwadmin/yomi-boot-infra/redis/contract"
 	"github.com/hwwadmin/yomi-boot/appctx"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
@@ -21,48 +21,10 @@ const defaultCommandTimeout = time.Duration(DefaultCommandTimeoutMs) * time.Mill
 
 // 固定脚本走 EVALSHA。第一次服务端没有缓存时，驱动收到 NOSCRIPT 会再发一次 EVAL。
 // 调用方临时传入的脚本仍由 OpsScript4Eval 用 EVAL 发送。
-var (
-	hashSetWithExpireScript = redisv9.NewScript(luaHashSetWithExpire)
-	rateLimitAllowScript    = redisv9.NewScript(luaRateLimitAllow)
-)
+var hashSetWithExpireScript = redisv9.NewScript(luaHashSetWithExpire)
 
-// RedisService 表示 Redis 常用读写能力接口
-type RedisService interface {
-	// OpsStr4Set 写入 Redis String 值，并按需设置过期时间；TTL 小于 0 时返回错误
-	OpsStr4Set(ctx context.Context, key string, value string, ttl time.Duration) error
-	// OpsStr4SetNoTTL 写入 Redis String 值，不设置过期时间
-	OpsStr4SetNoTTL(ctx context.Context, key string, value string) error
-	// OpsStr4SetJSON 将对象序列化为 JSON 后写入 Redis String；TTL 小于 0 时返回错误
-	OpsStr4SetJSON(ctx context.Context, key string, value any, ttl time.Duration) error
-	// OpsStr4SetJSONNoTTL 将对象序列化为 JSON 后写入 Redis String，不设置过期时间
-	OpsStr4SetJSONNoTTL(ctx context.Context, key string, value any) error
-	// OpsStr4Get 读取 Redis String 值
-	OpsStr4Get(ctx context.Context, key string) (value string, exists bool, err error)
-	// OpsStr4GetJSON 读取 Redis String 中的 JSON 值并反序列化到目标对象
-	OpsStr4GetJSON(ctx context.Context, key string, target any) (exists bool, err error)
-	// OpsHash4Set 写入 Redis Hash 字段并设置整键 TTL。0 取消过期，负值返回错误，空字段跳过写入。
-	OpsHash4Set(ctx context.Context, key string, fields map[string]any, ttl time.Duration) error
-	// OpsHash4Get 读取 Redis Hash 的单个字段值
-	OpsHash4Get(ctx context.Context, key string, field string) (value string, exists bool, err error)
-	// OpsHash4GetAll 读取 Redis Hash 的全部字段
-	OpsHash4GetAll(ctx context.Context, key string) (values map[string]string, exists bool, err error)
-	// OpsKey4Delete 删除一个或多个 Key
-	OpsKey4Delete(ctx context.Context, keys ...string) error
-	// OpsKey4Exists 判断指定 Key 是否存在
-	OpsKey4Exists(ctx context.Context, key string) (bool, error)
-	// OpsKey4Expire 为指定 Key 设置新的过期时间；TTL 小于等于 0 时返回错误
-	OpsKey4Expire(ctx context.Context, key string, ttl time.Duration) (applied bool, err error)
-	// OpsSet4Add 向 Redis Set 写入一个或多个成员
-	OpsSet4Add(ctx context.Context, key string, members ...string) error
-	// OpsSet4Remove 从 Redis Set 中移除一个或多个成员
-	OpsSet4Remove(ctx context.Context, key string, members ...string) error
-	// OpsScript4Eval 执行 Lua 脚本，keys 与 args 分别映射为 KEYS 与 ARGV
-	OpsScript4Eval(ctx context.Context, script string, keys []string, args ...any) (any, error)
-	// OpsRateLimit4Allow 滑动窗口限流：尝试消耗 n 次配额；allowed=false 且 err=nil 表示超限；n 超过 MaxRateLimitN 时返回错误
-	OpsRateLimit4Allow(ctx context.Context, key string, limit, n int64, window time.Duration) (allowed bool, err error)
-	// OpsSet4Members 读取 Redis Set 中的全部成员
-	OpsSet4Members(ctx context.Context, key string) ([]string, error)
-}
+// Client 仅供需要底层连接的驱动适配器使用。
+var Client = capability.Define[*redisv9.Client]("redis.client")
 
 // RedisHelper 封装 Redis 常用读写操作
 type RedisHelper struct {
@@ -70,7 +32,7 @@ type RedisHelper struct {
 	commandTimeout time.Duration   // commandTimeout 是单条指令执行的最长等待时间
 }
 
-var _ RedisService = (*RedisHelper)(nil)
+var _ cache.Commands = (*RedisHelper)(nil)
 
 // IsNotFound 判断错误是否表示键不存在或 Lua 脚本没有返回值（底层驱动返回 redis.Nil）。
 // 调用方需要区分"没找到"和"真的故障"时用本函数判断，不要直接依赖具体 Redis 驱动。
@@ -349,65 +311,14 @@ func (h *RedisHelper) OpsScript4Eval(ctx context.Context, script string, keys []
 	return result, nil
 }
 
-// MaxRateLimitN 单次限流调用允许消耗的最大配额数：脚本按 n 次循环 ZADD，Redis 执行 Lua 期间单线程阻塞，
-// 对 n 设上界防止调用方误传超大值（如单位混淆、计算错误）拖垮整个实例；单次需要更多配额时应拆分调用
-const MaxRateLimitN = 1000
-
-// OpsRateLimit4Allow 滑动窗口限流：尝试消耗 n 次配额
-// allowed=true 表示放行；allowed=false 且 err=nil 表示超限；Redis/脚本故障时返回 err；n 超过 MaxRateLimitN 返回错误
-func (h *RedisHelper) OpsRateLimit4Allow(ctx context.Context, key string, limit, n int64, window time.Duration) (bool, error) {
+// RunScript 适用于可重复使用的固定脚本。只有 NOSCRIPT 才回退到 EVAL。
+func (h *RedisHelper) RunScript(ctx context.Context, script string, keys []string, args ...any) (any, error) {
 	if h == nil || h.client == nil {
-		return false, errs.New("RedisHelper 未初始化")
+		return nil, errs.New("RedisHelper 未初始化")
 	}
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return false, errs.New("限流 key 不能为空")
-	}
-	if limit <= 0 {
-		return false, errs.New("限流 limit 必须大于 0")
-	}
-	if n <= 0 {
-		return false, errs.New("限流 n 必须大于 0")
-	}
-	if n > MaxRateLimitN {
-		return false, errs.Newf("限流 n 超过单次上限 %d", MaxRateLimitN)
-	}
-	if window <= 0 {
-		return false, errs.New("限流 window 必须大于 0")
-	}
-	if n > limit {
-		return false, nil
-	}
-
-	windowMs := window.Milliseconds()
-	if windowMs <= 0 {
-		return false, errs.New("限流 window 转换为毫秒后必须大于 0")
-	}
-
 	ctx, cancel := h.commandContext(ctx)
 	defer cancel()
-
-	result, err := rateLimitAllowScript.Run(
-		ctx,
-		h.client,
-		[]string{key},
-		limit,
-		n,
-		windowMs,
-		uuid.NewString(),
-	).Result()
-	if err != nil {
-		return false, errs.Wrap(err, "执行 Redis Lua 脚本失败")
-	}
-
-	switch v := result.(type) {
-	case int64:
-		return v == 1, nil
-	case int:
-		return v == 1, nil
-	default:
-		return false, errs.Newf("限流脚本返回类型异常: %T", result)
-	}
+	return redisv9.NewScript(script).Run(ctx, h.client, keys, args...).Result()
 }
 
 // OpsSet4Members 读取 Redis Set 中的全部成员

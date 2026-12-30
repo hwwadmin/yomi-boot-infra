@@ -11,6 +11,7 @@ import (
 
 	redisv9 "github.com/redis/go-redis/v9"
 
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -24,7 +25,7 @@ func TestManagedSubscriptionRequiresContextTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = manager.Close() }()
-	err = manager.Subscribe(t.Context(), nil, "orders", GroupConfig{Stream: "orders", Group: "g", Consumer: "worker"}, func(context.Context, Entry) HandleResult { return HandleAck })
+	err = manager.Subscribe(t.Context(), nil, "orders", streamapi.GroupConfig{Stream: "orders", Group: "g", Consumer: "worker"}, func(context.Context, streamapi.Entry) streamapi.HandleResult { return streamapi.HandleAck })
 	if err == nil || !strings.Contains(err.Error(), "ContextTimeoutEnabled") {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func TestManagedPauseRechecksPending(t *testing.T) {
 			}}
 			var r *app.Runtime
 			var calls []string
-			reader := &streamWorker{Resource: &plugin.Resource{Open: open}, manager: manager, handler: func(_ context.Context, entry Entry) HandleResult {
+			reader := &streamWorker{Resource: &plugin.Resource{Open: open}, manager: manager, handler: func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
 				calls = append(calls, entry.ID)
 				if entry.ID == first {
 					offline.Store(true)
@@ -78,7 +79,7 @@ func TestManagedPauseRechecksPending(t *testing.T) {
 				} else if entry.ID != second {
 					r.RequestStop(nil)
 				}
-				return HandleAck
+				return streamapi.HandleAck
 			}}
 			b := app.New(app.Options{HealthPolicies: map[string]app.HealthPolicy{"dep": app.Critical}, HealthInterval: 5 * time.Millisecond, PauseOnCriticalFailure: true})
 			if err = b.Use(plugin.Fixed("dep", plugin.Spec{Enabled: true, New: func() plugin.Unit { return dep }}), plugin.Fixed("reader", plugin.Spec{Enabled: true, Entry: plugin.Worker, New: func() plugin.Unit { return reader }})); err != nil {

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
-	"github.com/hwwadmin/yomi-boot-infra/kafka"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 )
 
 type receiverFunc func(context.Context, wire.Delivery, wire.Handler) wire.Outcome
@@ -15,17 +15,17 @@ func (f receiverFunc) Receive(ctx context.Context, msg wire.Delivery, h wire.Han
 }
 
 func TestWrapPreservesDeliveryAndCommitDecision(t *testing.T) {
-	msg := kafka.Message{Topic: "orders", Partition: 3, Offset: 1 << 40, Value: []byte("body")}
+	msg := kafkaapi.Message{Topic: "orders", Partition: 3, Offset: 1 << 40, Value: []byte("body")}
 	for _, tc := range []struct {
 		name    string
 		outcome wire.Outcome
-		want    kafka.ConsumeResult
+		want    kafkaapi.ConsumeResult
 	}{
-		{"persisted", wire.Ack, kafka.ConsumeOK},
-		{"invalid", wire.Drop, kafka.ConsumeDrop},
-		{"retry", wire.Retry, kafka.ConsumeRetryManaged},
-		{"unknown", wire.Outcome(99), kafka.ConsumeRetryManaged},
-		{"panic", wire.Retry, kafka.ConsumeRetryManaged},
+		{"persisted", wire.Ack, kafkaapi.ConsumeOK},
+		{"invalid", wire.Drop, kafkaapi.ConsumeDrop},
+		{"retry", wire.Retry, kafkaapi.ConsumeRetryManaged},
+		{"unknown", wire.Outcome(99), kafkaapi.ConsumeRetryManaged},
+		{"panic", wire.Retry, kafkaapi.ConsumeRetryManaged},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recv := receiverFunc(func(ctx context.Context, d wire.Delivery, h wire.Handler) wire.Outcome {

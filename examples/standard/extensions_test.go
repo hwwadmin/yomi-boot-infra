@@ -13,10 +13,12 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
 	lockkeys "github.com/hwwadmin/yomi-boot-infra/distlock/contract"
 	events "github.com/hwwadmin/yomi-boot-infra/eventapi/contract"
+	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	cache "github.com/hwwadmin/yomi-boot-infra/redis/contract"
 	stream "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/boot/base"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/logger"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
@@ -35,7 +37,7 @@ func TestStandardCustomLogSink(t *testing.T) {
 	defer cancel()
 	sink := make(testSink, 8)
 	inst := startInstance(t, ctx, "custom", "UTC", func(b *app.Builder) {
-		d := plugin.Fixed("logger", plugin.Value(base.Log, []plugin.Port{base.Masking.Port()}, func(_ context.Context, s plugin.Scope) (plugin.ContextBinder, error) {
+		d := plugin.Fixed("logger", plugin.Value(base.Log, []capability.Port{base.Masking.Port()}, func(_ context.Context, s plugin.Scope) (capability.ContextBinder, error) {
 			return logger.Binding{Sink: sink, Masking: plugin.MustGet(s, base.Masking)}, nil
 		}, nil))
 		if err := b.Replace("logger", d); err != nil {
@@ -88,12 +90,12 @@ func TestSharedSectionsAndIndependentProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []plugin.Port{cache.Client.Port(), cache.Service.Port(), stream.Consumers.Port(), base.App.Port(), base.Location.Port()} {
+	for _, k := range []capability.Port{yomiredis.Client.Port(), cache.Service.Port(), stream.Consumers.Port(), base.App.Port(), base.Location.Port()} {
 		if p.Providers[k.Name()] == "" {
 			t.Fatal(k, p.Providers)
 		}
 	}
-	for _, k := range []plugin.Port{lockkeys.Factory.Port(), stream.Publish.Port()} {
+	for _, k := range []capability.Port{lockkeys.Factory.Port(), stream.Publish.Port()} {
 		if p.Providers[k.Name()] != "" {
 			t.Fatal(k, p.Providers)
 		}
@@ -143,7 +145,7 @@ func TestIndependentLocationAndLockReplacement(t *testing.T) {
 		if err := b.Replace("redis-lock", locks); err != nil {
 			t.Fatal(err)
 		}
-		check := plugin.Fixed("check-deps", plugin.Spec{Enabled: true, Requires: []plugin.Port{base.Location.Port(), base.App.Port(), lockkeys.Factory.Port()}, New: func() plugin.Unit {
+		check := plugin.Fixed("check-deps", plugin.Spec{Enabled: true, Requires: []capability.Port{base.Location.Port(), base.App.Port(), lockkeys.Factory.Port()}, New: func() plugin.Unit {
 			return &plugin.Resource{Open: func(_ context.Context, s plugin.Scope) error {
 				if plugin.MustGet(s, base.Location) != time.UTC || plugin.MustGet(s, base.App).Name() != "custom-deps" || plugin.MustGet(s, lockkeys.Factory) != (replacementLocks{}) {
 					return errors.New("replacement not injected")
@@ -155,7 +157,7 @@ func TestIndependentLocationAndLockReplacement(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if _, found := inst.r.Plan().Providers[cache.Client.Port().Name()]; found {
+	if _, found := inst.r.Plan().Providers[yomiredis.Client.Port().Name()]; found {
 		t.Fatal("custom locks opened a Redis client")
 	}
 }

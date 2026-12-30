@@ -3,6 +3,7 @@ package redisstreamplugin
 import (
 	"github.com/hwwadmin/yomi-boot-infra/redisstream"
 	stream "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/config"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -83,10 +84,10 @@ func ConfigSection() config.Section {
 	return plugin.SettingsFor(SectionKey, func(c BootConfig) []plugin.Role {
 		var roles []plugin.Role
 		if c.PublisherEnabled {
-			roles = append(roles, plugin.Role{Switch: "publisher_enabled", Provides: []plugin.Port{stream.Publish.Port()}})
+			roles = append(roles, plugin.Role{Switch: "publisher_enabled", Provides: []capability.Port{stream.Publish.Port()}})
 		}
 		if c.ConsumerEnabled {
-			roles = append(roles, plugin.Role{Switch: "consumer_enabled", Provides: []plugin.Port{stream.Consumers.Port()}})
+			roles = append(roles, plugin.Role{Switch: "consumer_enabled", Provides: []capability.Port{stream.Consumers.Port()}})
 		}
 		return roles
 	})

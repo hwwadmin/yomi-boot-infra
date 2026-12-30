@@ -14,14 +14,12 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/database/dialect"
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	"github.com/hwwadmin/yomi-boot-infra/event/cfg"
 	"github.com/hwwadmin/yomi-boot-infra/event/model"
 	"github.com/hwwadmin/yomi-boot-infra/event/outbox"
 	"github.com/hwwadmin/yomi-boot-infra/event/repo"
 	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
-	"github.com/hwwadmin/yomi-boot-infra/eventkafka"
-	yomikafka "github.com/hwwadmin/yomi-boot-infra/kafka"
-	"github.com/hwwadmin/yomi-boot-infra/kafka/kafkatest"
 	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake/snowflaketest"
@@ -65,7 +63,7 @@ func newTestLockFactory(t *testing.T) distlock.DistLockFactory {
 	t.Helper()
 	client, cleanup := redistest.NewClient(t)
 	t.Cleanup(cleanup)
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("创建分布式锁工厂失败: %v", err)
 	}
@@ -73,52 +71,13 @@ func newTestLockFactory(t *testing.T) distlock.DistLockFactory {
 }
 
 // newTestRedisService 启动临时 Redis 并返回常用读写服务
-func newTestRedisService(t *testing.T) yomiredis.RedisService {
+func newTestRedisService(t *testing.T) RetryStore {
 	t.Helper()
 	client, cleanup := redistest.NewClient(t)
 	t.Cleanup(cleanup)
 	return yomiredis.NewRedisHelper(client)
 }
 
-func TestEventRejectsKafkaWithoutBrokerAcknowledgements(t *testing.T) {
-	ctx := context.Background()
-	broker := kafkatest.NewMockBroker(t)
-	cfgPub := broker.PublisherConfig()
-	zero := 0
-	cfgPub.RequiredAcks = &zero
-	sender, err := yomikafka.NewPublisher(ctx, cfgPub)
-	if err != nil {
-		t.Fatalf("普通发布应允许零确认: %v", err)
-	}
-	defer func() { _ = sender.Close() }()
-	pub := eventkafka.Transport{Sender: sender}
-	conn := newDeadDB(t) // 任何 SQL 或后台任务开始之前应完成校验
-	deps := Deps{DB: conn, TxExecutor: passthroughExecutor{}, Transport: pub, IDGenerator: snowflaketest.NewTestGenerator()}
-	for _, c := range []Config{{OutboxEnabled: true}, {InboxEnabled: true}} {
-		if _, err := NewComponents(deps, c); !errs.Is(err, wire.ErrAckRequired) {
-			t.Fatalf("事件组件不能使用零确认: %v", err)
-		}
-	}
-	runtime := cfg.Runtime{ServiceName: "test"}
-	r := repo.NewOutboxRepo(conn)
-	dlq := outbox.NewDlqHandler(runtime, r, repo.NewOutboxDlqRepo(conn), pub, deps.TxExecutor, deps.IDGenerator)
-	if p, err := outbox.NewProcessor(runtime, r, dlq, pub, deps.TxExecutor, ctx); !errs.Is(err, wire.ErrAckRequired) {
-		if p != nil {
-			if err := p.Close(); err != nil {
-				t.Fatal(err)
-			}
-		}
-		t.Fatalf("直接创建 Processor 应拒绝零确认: %v", err)
-	}
-	in := NewInboxDlqHandler(runtime, repo.NewInboxDlqRepo(conn), repo.NewInboxRepo(conn), pub)
-	for _, start := range []func(context.Context, distlock.DistLockFactory) error{dlq.Start, in.Start} {
-		if err := start(ctx, nil); !errs.Is(err, wire.ErrAckRequired) {
-			t.Fatalf("死信重投应拒绝零确认: %v", err)
-		}
-	}
-}
-
-// TestNewComponentsValidation 覆盖装配阶段的依赖校验分支
 func TestNewComponentsValidation(t *testing.T) {
 	poolDB, cleanup := dbtest.New(t,
 		dbtest.WithSQLFiles("sql/mysql/t_sys_event.sql"),
@@ -238,7 +197,7 @@ func TestNewComponentsAndClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("装配事件组件失败: %v", err)
 	}
-	if c.Publisher == nil || c.Receiver == nil || c.NormalReceiver == nil {
+	if c.Publisher == nil || c.Receiver == nil {
 		t.Fatal("发布侧与消费侧组件均应装配完成")
 	}
 	if c.retentionCleaner == nil {
@@ -284,55 +243,17 @@ func TestComponentsResetDlqRequiresOutbox(t *testing.T) {
 	}
 }
 
-// TestComponentsStartRequiresFactory 验证后台任务启动前校验分布式锁工厂
-func TestComponentsStartRequiresFactory(t *testing.T) {
-	poolDB, cleanup := dbtest.New(t, dbtest.WithSQLFiles("sql/mysql/t_sys_event.sql"))
-	defer cleanup()
-
-	c, err := NewComponents(
-		Deps{
-			DB:          poolDB,
-			TxExecutor:  passthroughExecutor{},
-			Transport:   &stubPublisher{},
-			IDGenerator: snowflaketest.NewTestGenerator(),
-			DbType:      dialect.MySQL,
-			AppName:     "app",
-		},
-		Config{OutboxEnabled: true},
-	)
-	if err != nil {
-		t.Fatalf("装配事件组件失败: %v", err)
+func TestOutboxRequiresLockFactory(t *testing.T) {
+	deps := Deps{
+		DB: new(sql.DB), TxExecutor: passthroughExecutor{}, Transport: &stubPublisher{},
+		IDGenerator: snowflaketest.NewTestGenerator(), DbType: dialect.MySQL, AppName: "app",
 	}
-	if err := c.Start(context.Background()); err == nil {
-		t.Fatal("缺少分布式锁工厂时启动应返回错误")
+	cfg := Config{OutboxEnabled: true}
+	if c, err := NewComponents(deps, cfg); err == nil || c != nil {
+		t.Fatal("缺少分布式锁工厂时装配应失败")
 	}
-	if err := c.Close(); err != nil {
-		t.Fatalf("关闭事件组件失败: %v", err)
-	}
-}
-
-// TestNewAndStartFailureClosesComponents 验证启动失败时释放已创建资源
-func TestNewAndStartFailureClosesComponents(t *testing.T) {
-	poolDB, cleanup := dbtest.New(t, dbtest.WithSQLFiles("sql/mysql/t_sys_event.sql"))
-	defer cleanup()
-
-	c, err := NewAndStart(
-		Deps{
-			DB:          poolDB,
-			TxExecutor:  passthroughExecutor{},
-			Transport:   &stubPublisher{},
-			IDGenerator: snowflaketest.NewTestGenerator(),
-			DbType:      dialect.MySQL,
-			AppName:     "app",
-		},
-		Config{OutboxEnabled: true},
-	)
-	if err == nil {
-		_ = c.Close()
+	if c, err := NewAndStart(deps, cfg); err == nil || c != nil {
 		t.Fatal("缺少分布式锁工厂时启动应失败")
-	}
-	if c != nil {
-		t.Fatal("启动失败应返回 nil 组件")
 	}
 }
 
@@ -495,8 +416,6 @@ func TestMustNewAndStartPanicsOnFailure(t *testing.T) {
 	MustNewAndStart(Deps{}, Config{})
 }
 
-// modelSysEventTables 返回事件组件所需的全部数据表模型
-
 type edgePublisher struct{}
 
 func (edgePublisher) WaitsForAck() bool { return false }
@@ -561,5 +480,31 @@ func TestScheduler_StartPartialFailures(t *testing.T) {
 	}
 	if err := retain.Start(ctx); err == nil {
 		t.Fatal("清理仓储缺失时应启动失败")
+	}
+}
+
+func TestStandaloneRoleDependencies(t *testing.T) {
+	deps := Deps{DB: new(sql.DB), AppName: "orders"}
+	cfg := Config{InboxEnabled: true, InboxReplay: ReplayOff, InboxCleanupEnabled: true}
+	if _, err := NewScheduler(deps, cfg); err == nil {
+		t.Fatal("cleanup requires a lock factory")
+	}
+	deps.DistLockFactory = stubDistLockFactory{}
+	if _, err := NewScheduler(deps, cfg); err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+	deps.DistLockFactory = nil
+	cfg = Config{OutboxEnabled: true}
+	if _, err := NewOutboxPublisher(deps, cfg); err == nil {
+		t.Fatal("missing ID generator")
+	}
+	deps.IDGenerator = snowflaketest.NewTestGenerator()
+	if _, err := NewOutboxPublisher(deps, cfg); err != nil {
+		t.Fatalf("publisher: %v", err)
+	}
+	deps.DistLockFactory = stubDistLockFactory{}
+	deps.Transport = &stubPublisher{}
+	if _, err := NewScheduler(deps, cfg); err == nil {
+		t.Fatal("dispatch requires transactional resources")
 	}
 }

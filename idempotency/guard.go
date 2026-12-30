@@ -26,11 +26,16 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
-	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/logger"
 )
+
+// ResultCache 仅声明该组件使用的操作。
+type ResultCache interface {
+	OpsStr4Set(ctx context.Context, key string, value string, ttl time.Duration) error
+	OpsStr4Get(ctx context.Context, key string) (value string, exists bool, err error)
+}
 
 const (
 	defaultCacheTTL          = 5 * time.Minute        // defaultCacheTTL 是幂等结果在 Redis 中的默认过期时间
@@ -46,7 +51,7 @@ type Guard struct {
 	namespace       string // 同一业务库的所有实例必须使用相同的命名空间
 	repo            *Repository
 	idGenerator     snowflake.Generator
-	redisService    yomiredis.RedisService
+	redisService    ResultCache
 	distLockFactory distlock.DistLockFactory
 }
 
@@ -55,7 +60,7 @@ type Guard struct {
 func NewGuard(
 	repo *Repository,
 	idGenerator snowflake.Generator,
-	redisService yomiredis.RedisService,
+	redisService ResultCache,
 	distLockFactory distlock.DistLockFactory,
 ) *Guard {
 	return NewGuardWithNamespace(repo, idGenerator, redisService, distLockFactory, "")
@@ -66,7 +71,7 @@ func NewGuard(
 func NewGuardWithNamespace(
 	repo *Repository,
 	idGenerator snowflake.Generator,
-	redisService yomiredis.RedisService,
+	redisService ResultCache,
 	distLockFactory distlock.DistLockFactory,
 	namespace string,
 ) *Guard {

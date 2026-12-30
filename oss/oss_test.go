@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	storage "github.com/hwwadmin/yomi-boot-infra/oss/contract"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
@@ -82,27 +83,27 @@ func TestJoinAndParseURI(t *testing.T) {
 	}
 
 	_, err = JoinURI("", "k")
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("empty bucket: got %v", err)
 	}
 	_, err = JoinURI("b", "")
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("empty key: got %v", err)
 	}
 	_, err = JoinURI("a/b", "k")
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("bucket with slash: got %v", err)
 	}
 	_, _, err = ParseURI("")
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("empty uri: got %v", err)
 	}
 	_, _, err = ParseURI("nobucket")
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("uri without slash: got %v", err)
 	}
 	_, _, err = ParseURI("bucket/")
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("uri empty key: got %v", err)
 	}
 }
@@ -111,20 +112,20 @@ func TestJoinAndParseURI(t *testing.T) {
 func TestObjectURL(t *testing.T) {
 	t.Parallel()
 
-	store := &rustfsStorage{publicBaseURL: "https://cdn.example.com/"}
+	store := &s3Storage{publicBaseURL: "https://cdn.example.com/"}
 	got, err := store.ObjectURL("avatars/u/1.png")
 	if err != nil || got != "https://cdn.example.com/avatars/u/1.png" {
 		t.Fatalf("ObjectURL: got=%q err=%v", got, err)
 	}
 
 	_, err = store.ObjectURL("bad")
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("invalid uri: got %v", err)
 	}
 
-	store = &rustfsStorage{publicBaseURL: ""}
+	store = &s3Storage{publicBaseURL: ""}
 	_, err = store.ObjectURL("avatars/u/1.png")
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("missing base: got %v", err)
 	}
 }
@@ -133,17 +134,17 @@ func TestObjectURL(t *testing.T) {
 func TestPresignArgs(t *testing.T) {
 	t.Parallel()
 
-	store := &rustfsStorage{maxPresignExpiry: time.Hour}
+	store := &s3Storage{maxPresignExpiry: time.Hour}
 	_, err := store.PresignGet(t.Context(), "b/k", 0)
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("expiry<=0: got %v", err)
 	}
 	_, err = store.PresignGet(t.Context(), "b/k", 2*time.Hour)
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("expiry too large: got %v", err)
 	}
 	_, err = store.PresignGet(t.Context(), "bad", time.Minute)
-	if !errs.Is(err, ErrInvalidArgument) {
+	if !errs.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("invalid uri: got %v", err)
 	}
 }

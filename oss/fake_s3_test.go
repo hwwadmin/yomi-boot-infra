@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	storage "github.com/hwwadmin/yomi-boot-infra/oss/contract"
 )
 
 // fakeS3Object fake 中的对象内容与元数据
@@ -125,7 +127,7 @@ func writeS3Error(w http.ResponseWriter, status int, code, message string) {
 }
 
 // newTestRustFSStorage 基于指向 fake 的 RustFS 配置创建 Storage
-func newTestRustFSStorage(t *testing.T, endpoint string) Storage {
+func newTestRustFSStorage(t *testing.T, endpoint string) storage.Storage {
 	t.Helper()
 	store, err := New(Config{
 		Provider:      ProviderRustFS,
@@ -143,7 +145,7 @@ func newTestRustFSStorage(t *testing.T, endpoint string) Storage {
 }
 
 // newTestS3Storage 基于指向 fake 的 S3 配置创建 Storage
-func newTestS3Storage(t *testing.T, endpoint string) Storage {
+func newTestS3Storage(t *testing.T, endpoint string) storage.Storage {
 	t.Helper()
 	store, err := New(Config{
 		Provider:      ProviderS3,
@@ -163,7 +165,7 @@ func newTestS3Storage(t *testing.T, endpoint string) Storage {
 }
 
 // newTestAliStorage 基于指向 fake 的 AliOSS 配置创建 Storage
-func newTestAliStorage(t *testing.T, endpoint string) Storage {
+func newTestAliStorage(t *testing.T, endpoint string) storage.Storage {
 	t.Helper()
 	store, err := New(Config{
 		Provider:      ProviderAliOSS,

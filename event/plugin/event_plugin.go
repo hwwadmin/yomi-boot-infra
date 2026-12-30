@@ -2,6 +2,7 @@ package eventplugin
 
 import (
 	"context"
+	"strings"
 
 	database "github.com/hwwadmin/yomi-boot-infra/database/contract"
 	lockkeys "github.com/hwwadmin/yomi-boot-infra/distlock/contract"
@@ -12,6 +13,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/roundrobin"
 	ids "github.com/hwwadmin/yomi-boot-infra/snowflake/contract"
 	"github.com/hwwadmin/yomi-boot/boot/base"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
@@ -21,19 +23,20 @@ const (
 	SchedulerName = "event-scheduler"
 )
 
-func persistence() []plugin.Port {
-	return []plugin.Port{base.App.Port(), database.Primary.Port(), database.Tx.Port(), ids.Primary.Port()}
+func persistence(cfg event.Config, ports ...capability.Port) []capability.Port {
+	if strings.TrimSpace(cfg.ServiceName) == "" {
+		ports = append(ports, base.App.Port())
+	}
+	return append(ports, database.Primary.Port())
 }
 
-func dependencies(s plugin.Scope) event.Deps {
+func dependencies(s plugin.Scope, cfg event.Config) event.Deps {
 	src := plugin.MustGet(s, database.Primary)
-	return event.Deps{
-		DB:          src.Root,
-		DbType:      src.Dialect,
-		TxExecutor:  plugin.MustGet(s, database.Tx),
-		IDGenerator: plugin.MustGet(s, ids.Primary),
-		AppName:     plugin.MustGet(s, base.App).Name(),
+	deps := event.Deps{DB: src.Root, DbType: src.Dialect}
+	if strings.TrimSpace(cfg.ServiceName) == "" {
+		deps.AppName = plugin.MustGet(s, base.App).Name()
 	}
+	return deps
 }
 
 func PublisherDefinition() plugin.Definition {
@@ -41,8 +44,11 @@ func PublisherDefinition() plugin.Definition {
 		if !c.PublisherEnabled {
 			return plugin.Disabled(SectionKey + ".publisher_enabled=false")
 		}
-		return plugin.Value(events.Publisher, persistence(), func(_ context.Context, s plugin.Scope) (events.Sender, error) {
-			return event.NewOutboxPublisher(dependencies(s), c.ToConfig())
+		cfg := c.ToConfig()
+		return plugin.Value(events.Publisher, persistence(cfg, ids.Primary.Port()), func(_ context.Context, s plugin.Scope) (events.Sender, error) {
+			deps := dependencies(s, cfg)
+			deps.IDGenerator = plugin.MustGet(s, ids.Primary)
+			return event.NewOutboxPublisher(deps, cfg)
 		}, nil)
 	}).ActivatedBy(SectionKey + ".publisher_enabled")
 }
@@ -52,12 +58,15 @@ func ReceiverDefinition() plugin.Definition {
 		if !c.ReceiverEnabled {
 			return plugin.Disabled(SectionKey + ".receiver_enabled=false")
 		}
-		needs := append(persistence(), lockkeys.Factory.Port(), cache.Service.Port())
+		cfg := c.ToConfig()
+		needs := persistence(cfg, database.Tx.Port(), ids.Primary.Port(), lockkeys.Factory.Port(), cache.Service.Port())
 		return plugin.Value(events.Receiver, needs, func(_ context.Context, s plugin.Scope) (wire.Receiver, error) {
-			deps := dependencies(s)
+			deps := dependencies(s, cfg)
+			deps.TxExecutor = plugin.MustGet(s, database.Tx)
+			deps.IDGenerator = plugin.MustGet(s, ids.Primary)
 			deps.DistLockFactory = plugin.MustGet(s, lockkeys.Factory)
 			deps.Redis = plugin.MustGet(s, cache.Service)
-			return event.NewInboxReceiver(deps, c.ToConfig())
+			return event.NewInboxReceiver(deps, cfg)
 		}, nil)
 	}).ActivatedBy(SectionKey + ".receiver_enabled")
 }
@@ -71,13 +80,16 @@ func SchedulerDefinition() plugin.Definition {
 		spec := plugin.Spec{
 			Entry:    plugin.Worker,
 			Enabled:  true,
-			Requires: append(persistence(), lockkeys.Factory.Port()),
+			Requires: persistence(cfg, lockkeys.Factory.Port()),
 			New:      func() plugin.Unit { return &unit{cfg: cfg} },
+		}
+		if cfg.OutboxEnabled {
+			spec.Requires = append(spec.Requires, database.Tx.Port(), ids.Primary.Port())
 		}
 		if cfg.OutboxEnabled || cfg.InboxReplay == event.ReplayRequired {
 			spec.Requires = append(spec.Requires, events.Confirmed.Port())
 		} else if cfg.InboxReplay != event.ReplayOff {
-			spec.Optional = []plugin.Port{events.Confirmed.Port()}
+			spec.Optional = []capability.Port{events.Confirmed.Port()}
 			spec.RunIfAvailable = c.replayGuard()
 			if len(spec.RunIfAvailable) != 0 {
 				spec.Reason = "inbox_replay=auto without transport or cleanup"
@@ -94,7 +106,11 @@ type unit struct {
 }
 
 func (u *unit) Init(_ context.Context, s plugin.Scope) error {
-	deps := dependencies(s)
+	deps := dependencies(s, u.cfg)
+	if u.cfg.OutboxEnabled {
+		deps.TxExecutor = plugin.MustGet(s, database.Tx)
+		deps.IDGenerator = plugin.MustGet(s, ids.Primary)
+	}
 	deps.DistLockFactory = plugin.MustGet(s, lockkeys.Factory)
 	if u.cfg.OutboxEnabled || u.cfg.InboxReplay == event.ReplayRequired {
 		deps.Transport = plugin.MustGet(s, events.Confirmed)

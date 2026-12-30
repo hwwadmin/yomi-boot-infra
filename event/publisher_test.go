@@ -13,6 +13,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/database/dialect"
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
 	"github.com/hwwadmin/yomi-boot-infra/event/cfg"
+	"github.com/hwwadmin/yomi-boot-infra/event/internal/message"
 	"github.com/hwwadmin/yomi-boot-infra/event/model"
 	"github.com/hwwadmin/yomi-boot-infra/event/repo"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake/snowflaketest"
@@ -110,15 +111,15 @@ func TestPublisherPublish(t *testing.T) {
 	if err := p.Publish(ctx, Event{EventID: "event-2"}); !errs.Is(err, ErrEventInvalid) {
 		t.Fatalf("空 topic 应返回 ErrEventInvalid，实际 %v", err)
 	}
-	if err := p.Publish(ctx, Event{EventID: strings.Repeat("e", maxEventIDLen+1), Topic: "topic"}); !errs.Is(err, ErrEventInvalid) {
+	if err := p.Publish(ctx, Event{EventID: strings.Repeat("e", message.MaxEventIDLen+1), Topic: "topic"}); !errs.Is(err, ErrEventInvalid) {
 		t.Fatalf("超长 eventId 应返回 ErrEventInvalid，实际 %v", err)
 	}
-	if err := p.Publish(ctx, Event{EventID: "event-len", Topic: strings.Repeat("t", maxTopicLen+1)}); !errs.Is(err, ErrEventInvalid) {
+	if err := p.Publish(ctx, Event{EventID: "event-len", Topic: strings.Repeat("t", message.MaxTopicLen+1)}); !errs.Is(err, ErrEventInvalid) {
 		t.Fatalf("超长 topic 应返回 ErrEventInvalid，实际 %v", err)
 	}
 	if err := p.Publish(ctx, Event{
-		EventID: strings.Repeat("e", maxEventIDLen),
-		Topic:   strings.Repeat("t", maxTopicLen),
+		EventID: strings.Repeat("e", message.MaxEventIDLen),
+		Topic:   strings.Repeat("t", message.MaxTopicLen),
 		Payload: "payload-len",
 	}); err != nil {
 		t.Fatalf("列宽上限内的事件应能发布: %v", err)

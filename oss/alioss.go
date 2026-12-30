@@ -13,11 +13,12 @@ import (
 	aliyunoss "github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss/credentials"
 
+	storage "github.com/hwwadmin/yomi-boot-infra/oss/contract"
 	"github.com/hwwadmin/yomi-boot/appctx"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
-var _ Storage = (*aliOSSStorage)(nil)
+var _ storage.Storage = (*aliOSSStorage)(nil)
 
 // aliOSSStorage 是基于阿里云 OSS 的 Storage 实现
 type aliOSSStorage struct {
@@ -27,7 +28,7 @@ type aliOSSStorage struct {
 }
 
 // newAliOSSStorage 根据配置创建阿里云 OSS 存储实现
-func newAliOSSStorage(cfg Config) (Storage, error) {
+func newAliOSSStorage(cfg Config) (storage.Storage, error) {
 	region := strings.TrimSpace(cfg.AliOSS.Region)
 	endpoint := strings.TrimSpace(cfg.AliOSS.Endpoint)
 
@@ -52,17 +53,17 @@ func newAliOSSStorage(cfg Config) (Storage, error) {
 }
 
 // PutObject 上传对象，成功返回可入库的逻辑 URI
-func (s *aliOSSStorage) PutObject(ctx context.Context, bucket, key string, body io.Reader, size int64, opts ...PutOption) (string, error) {
+func (s *aliOSSStorage) PutObject(ctx context.Context, bucket, key string, body io.Reader, size int64, opts ...storage.PutOption) (string, error) {
 	ctx = appctx.OrBackground(ctx)
 	bucket, key, err := normalizeBucketKey(bucket, key)
 	if err != nil {
 		return "", err
 	}
 	if body == nil {
-		return "", errs.Wrap(ErrInvalidArgument, "oss: body 不能为 nil")
+		return "", errs.Wrap(storage.ErrInvalidArgument, "oss: body 不能为 nil")
 	}
 
-	putOpts := applyPutOptions(opts)
+	putOpts := storage.ApplyPutOptions(opts)
 	input := &aliyunoss.PutObjectRequest{
 		Bucket: aliyunoss.Ptr(bucket),
 		Key:    aliyunoss.Ptr(key),
@@ -83,7 +84,7 @@ func (s *aliOSSStorage) PutObject(ctx context.Context, bucket, key string, body 
 }
 
 // GetObject 下载对象
-func (s *aliOSSStorage) GetObject(ctx context.Context, uri string) (io.ReadCloser, *ObjectMeta, error) {
+func (s *aliOSSStorage) GetObject(ctx context.Context, uri string) (io.ReadCloser, *storage.ObjectMeta, error) {
 	ctx = appctx.OrBackground(ctx)
 	bucket, key, err := ParseURI(uri)
 	if err != nil {
@@ -123,7 +124,7 @@ func (s *aliOSSStorage) DeleteObject(ctx context.Context, uri string) error {
 }
 
 // StatObject 查询对象元数据
-func (s *aliOSSStorage) StatObject(ctx context.Context, uri string) (*ObjectMeta, error) {
+func (s *aliOSSStorage) StatObject(ctx context.Context, uri string) (*storage.ObjectMeta, error) {
 	ctx = appctx.OrBackground(ctx)
 	bucket, key, err := ParseURI(uri)
 	if err != nil {
@@ -147,7 +148,7 @@ func (s *aliOSSStorage) Exists(ctx context.Context, uri string) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
-	if errs.Is(err, ErrNotFound) {
+	if errs.Is(err, storage.ErrNotFound) {
 		return false, nil
 	}
 	return false, err
@@ -161,15 +162,9 @@ func (s *aliOSSStorage) ObjectURL(uri string) (string, error) {
 // PresignGet 生成只读预签名 URL
 func (s *aliOSSStorage) PresignGet(ctx context.Context, uri string, expiry time.Duration) (string, error) {
 	ctx = appctx.OrBackground(ctx)
-	bucket, key, err := ParseURI(uri)
+	bucket, key, err := presignTarget(uri, expiry, s.maxPresignExpiry)
 	if err != nil {
 		return "", err
-	}
-	if expiry <= 0 {
-		return "", errs.Wrap(ErrInvalidArgument, "oss: expiry 必须大于 0")
-	}
-	if expiry > s.maxPresignExpiry {
-		return "", errs.Wrap(ErrInvalidArgument, "oss: expiry 超过允许上限")
 	}
 
 	out, err := s.client.Presign(ctx, &aliyunoss.GetObjectRequest{
@@ -183,8 +178,8 @@ func (s *aliOSSStorage) PresignGet(ctx context.Context, uri string, expiry time.
 }
 
 // aliOSSObjectMeta 从 OSS 响应字段映射 ObjectMeta
-func aliOSSObjectMeta(contentType *string, contentLength int64, etag *string, lastModified *time.Time) *ObjectMeta {
-	meta := &ObjectMeta{}
+func aliOSSObjectMeta(contentType *string, contentLength int64, etag *string, lastModified *time.Time) *storage.ObjectMeta {
+	meta := &storage.ObjectMeta{}
 	if contentType != nil {
 		meta.ContentType = *contentType
 	}
@@ -221,7 +216,7 @@ func aliOSSIsNotFound(err error) bool {
 // aliOSSMapError 将 AliOSS 错误映射为包内错误；NotFound 映射为 ErrNotFound，其余经 errs.Wrap 包装
 func aliOSSMapError(err error, message string) error {
 	if aliOSSIsNotFound(err) {
-		return errs.Sentinel(ErrNotFound)
+		return errs.Sentinel(storage.ErrNotFound)
 	}
 	return errs.Wrap(err, "%s", message)
 }

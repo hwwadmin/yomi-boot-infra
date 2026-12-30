@@ -17,19 +17,19 @@ const DefaultSlowThresholdMs = 500
 
 // Config 表示数据库访问配置
 type Config struct {
-	Type                   dialect.DbType // Type 是数据库类型
-	Host                   string         // Host 是数据库地址
-	Port                   int            // Port 是数据库端口
-	User                   string         // User 是数据库用户名
-	Password               string         // Password 是数据库密码
-	Database               string         // Database 是数据库名
-	Params                 string         // Params 是 DSN 追加参数；MySQL 未配置 parseTime/loc 时自动补 parseTime=true&loc=Local
-	MaxOpenConns           int            // MaxOpenConns 是最大连接数
-	MaxIdleConns           int            // MaxIdleConns 是最大空闲连接数
-	MinIdleConns           int            // MinIdleConns 是最小空闲连接数，0不预热不保活，须<=max_idle_conns
-	ConnMaxLifetimeMinutes int            // ConnMaxLifetimeMinutes 是连接最大存活分钟数
-	ConnMaxIdleTimeMinutes int            // ConnMaxIdleTimeMinutes 是空闲连接最大存活分钟数
-	SlowThresholdMs        *int           // SlowThresholdMs 慢 SQL 阈值(毫秒)，未配置默认500，0关闭
+	Type                   dialect.DbType `mapstructure:"type"`                       // Type 是数据库类型
+	Host                   string         `mapstructure:"host"`                       // Host 是数据库地址
+	Port                   int            `mapstructure:"port"`                       // Port 是数据库端口
+	User                   string         `mapstructure:"user"`                       // User 是数据库用户名
+	Password               string         `mapstructure:"password"`                   // Password 是数据库密码
+	Database               string         `mapstructure:"database"`                   // Database 是数据库名
+	Params                 string         `mapstructure:"params"`                     // Params 是 DSN 追加参数；MySQL 未配置 parseTime/loc 时自动补 parseTime=true&loc=Local
+	MaxOpenConns           int            `mapstructure:"max_open_conns"`             // MaxOpenConns 是最大连接数
+	MaxIdleConns           int            `mapstructure:"max_idle_conns"`             // MaxIdleConns 是最大空闲连接数
+	MinIdleConns           int            `mapstructure:"min_idle_conns"`             // MinIdleConns 是最小空闲连接数，0不预热不保活，须<=max_idle_conns
+	ConnMaxLifetimeMinutes int            `mapstructure:"conn_max_lifetime_minutes"`  // ConnMaxLifetimeMinutes 是连接最大存活分钟数
+	ConnMaxIdleTimeMinutes int            `mapstructure:"conn_max_idle_time_minutes"` // ConnMaxIdleTimeMinutes 是空闲连接最大存活分钟数
+	SlowThresholdMs        *int           `mapstructure:"slow_threshold_ms"`          // SlowThresholdMs 慢 SQL 阈值(毫秒)，未配置默认500，0关闭
 }
 
 // SlowThreshold 返回框架仓储的慢 SQL 阈值；未配置默认 500ms，配置为 0 时关闭慢 SQL 日志

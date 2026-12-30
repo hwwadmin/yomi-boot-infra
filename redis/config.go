@@ -15,10 +15,10 @@ const DefaultCommandTimeoutMs = 3000
 
 // Config 表示 Redis 访问配置
 type Config struct {
-	Addr             string // Addr 是 Redis 地址
-	Password         string // Password 是 Redis 密码
-	DB               int    // DB 是 Redis 数据库编号，小于 0 非法
-	CommandTimeoutMs int    // CommandTimeoutMs 是单条指令执行的最长等待时间(毫秒)，未配置或 <=0 时默认 3000
+	Addr             string `mapstructure:"addr"`               // Addr 是 Redis 地址
+	Password         string `mapstructure:"password"`           // Password 是 Redis 密码
+	DB               int    `mapstructure:"db"`                 // DB 是 Redis 数据库编号
+	CommandTimeoutMs int    `mapstructure:"command_timeout_ms"` // CommandTimeoutMs 是单条指令执行的最长等待时间(毫秒)，未配置或 <=0 时默认 3000
 }
 
 // CommandTimeout 返回单条指令执行的最长等待时间；未配置或 <=0 时默认 3000ms

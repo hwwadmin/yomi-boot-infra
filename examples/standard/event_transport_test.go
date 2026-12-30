@@ -8,18 +8,18 @@ import (
 
 	events "github.com/hwwadmin/yomi-boot-infra/eventapi/contract"
 	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
-	"github.com/hwwadmin/yomi-boot-infra/eventkafka"
-	"github.com/hwwadmin/yomi-boot-infra/kafka"
+	eventkafkaplugin "github.com/hwwadmin/yomi-boot-infra/eventkafka/plugin"
 	broker "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	kafkaplugin "github.com/hwwadmin/yomi-boot-infra/kafka/plugin"
 	"github.com/hwwadmin/yomi-boot/app"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
 )
 
 // 仅实现普通 Kafka 发送接口，不能声称已经收到 broker 确认。
 type plainSender struct {
-	kafka.Sender
+	broker.Sender
 	calls int
 	key   string
 }
@@ -37,7 +37,7 @@ func (confirmingSender) WaitsForAck() bool { return true }
 func TestKafkaAdapterDemandAndAcknowledgement(t *testing.T) {
 	for _, tc := range []struct {
 		name, acks string
-		port       plugin.Port
+		port       capability.Port
 		confirmed  bool
 		remove     bool
 		want       error
@@ -58,12 +58,12 @@ func TestKafkaAdapterDemandAndAcknowledgement(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.remove {
-				if err := b.Remove(eventkafka.EventTransportName); err != nil {
+				if err := b.Remove(eventkafkaplugin.Name); err != nil {
 					t.Fatal(err)
 				}
 			}
 			sender := &plainSender{}
-			publisher := plugin.Value(broker.Publish, nil, func(context.Context, plugin.Scope) (kafka.Sender, error) {
+			publisher := plugin.Value(broker.Publish, nil, func(context.Context, plugin.Scope) (broker.Sender, error) {
 				if tc.confirmed {
 					return confirmingSender{sender}, nil
 				}
@@ -73,7 +73,7 @@ func TestKafkaAdapterDemandAndAcknowledgement(t *testing.T) {
 				t.Fatal(err)
 			}
 			var r *app.Runtime
-			job := plugin.Job("orders", []plugin.Port{tc.port}, func(s plugin.Scope) plugin.StartFunc {
+			job := plugin.Job("orders", []capability.Port{tc.port}, func(s plugin.Scope) plugin.StartFunc {
 				var send func(context.Context) error
 				switch tc.port {
 				case broker.Publish.Port():
@@ -116,7 +116,7 @@ func TestKafkaAdapterDemandAndAcknowledgement(t *testing.T) {
 			}
 			if tc.port == broker.Publish.Port() {
 				for _, step := range r.Plan().Steps {
-					if step.ID == eventkafka.EventTransportName {
+					if step.ID == eventkafkaplugin.Name {
 						t.Fatal("unused event adapter")
 					}
 				}
@@ -128,7 +128,7 @@ func TestKafkaAdapterDemandAndAcknowledgement(t *testing.T) {
 			}
 			if tc.want == wire.ErrAckRequired {
 				phase, ok := errors.AsType[*app.LifecycleError](err)
-				if !ok || phase.PluginID != eventkafka.EventTransportName || phase.Phase != "init" {
+				if !ok || phase.PluginID != eventkafkaplugin.Name || phase.Phase != "init" {
 					t.Fatalf("expected adapter Init to reject the sender, got %v", err)
 				}
 			}

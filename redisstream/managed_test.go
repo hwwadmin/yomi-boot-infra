@@ -10,6 +10,7 @@ import (
 
 	redisv9 "github.com/redis/go-redis/v9"
 
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -17,12 +18,12 @@ import (
 
 type streamWorker struct {
 	*plugin.Resource
-	manager Subscriptions
-	handler Handler
+	manager streamapi.Subscriptions
+	handler streamapi.Handler
 }
 
 func (w *streamWorker) Start(ctx context.Context, tasks plugin.Tasks) error {
-	return w.manager.Subscribe(ctx, tasks, "consume", GroupConfig{Stream: "orders", Group: "g", Consumer: "worker", Start: "0"}, w.handler)
+	return w.manager.Subscribe(ctx, tasks, "consume", streamapi.GroupConfig{Stream: "orders", Group: "g", Consumer: "worker", Start: "0"}, w.handler)
 }
 
 func managedClient(t *testing.T) *redisv9.Client {
@@ -61,13 +62,13 @@ func TestManagedStopMidBatch(t *testing.T) {
 	worker := &streamWorker{
 		Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }},
 		manager:  components.Consumer,
-		handler: func(ctx context.Context, entry Entry) HandleResult {
+		handler: func(ctx context.Context, entry streamapi.Entry) streamapi.HandleResult {
 			calls++
 			runtime.RequestStop(nil)
 			if ctx.Err() != nil || entry.ID != ids[0] {
 				t.Errorf("unexpected message or cancellation: %s %v", entry.ID, ctx.Err())
 			}
-			return HandleAck
+			return streamapi.HandleAck
 		},
 	}
 	b := app.New(app.Options{})
@@ -110,13 +111,13 @@ func TestDuplicateSubscriptionFailsBeforeDelivery(t *testing.T) {
 		var runtime *app.Runtime
 		b := app.New(app.Options{})
 		for _, name := range names {
-			w := &streamWorker{Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}, manager: c.Consumer, handler: func(_ context.Context, e Entry) HandleResult {
+			w := &streamWorker{Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}, manager: c.Consumer, handler: func(_ context.Context, e streamapi.Entry) streamapi.HandleResult {
 				if e.ID != id {
 					t.Errorf("got %s", e.ID)
 				}
 				calls.Add(1)
 				runtime.RequestStop(nil)
-				return HandleAck
+				return streamapi.HandleAck
 			}}
 			if err = b.Use(plugin.Fixed(name, plugin.Spec{Enabled: true, Entry: plugin.Worker, New: func() plugin.Unit { return w }})); err != nil {
 				t.Fatal(err)

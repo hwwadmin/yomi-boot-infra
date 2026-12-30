@@ -12,18 +12,20 @@ import (
 	booterrors "github.com/hwwadmin/yomi-boot/errs"
 )
 
-// stubRedis 仅实现 OpsRateLimit4Allow，用于策略单测
+// stubRedis 仅实现 RunScript，用于策略单测
 type stubRedis struct {
-	yomiredis.RedisService
 	allowed bool
 	err     error
 	calls   atomic.Int64
 }
 
-// OpsRateLimit4Allow 实现 OpsRateLimit4Allow 接口（测试桩）
-func (s *stubRedis) OpsRateLimit4Allow(context.Context, string, int64, int64, time.Duration) (bool, error) {
+// RunScript 实现 RunScript 接口（测试桩）
+func (s *stubRedis) RunScript(context.Context, string, []string, ...any) (any, error) {
 	s.calls.Add(1)
-	return s.allowed, s.err
+	if s.allowed {
+		return int64(1), s.err
+	}
+	return int64(0), s.err
 }
 
 // testCfg 构造限流测试配置
@@ -165,10 +167,10 @@ type cancelOnCall struct {
 	cancel context.CancelFunc
 }
 
-func (s *cancelOnCall) OpsRateLimit4Allow(context.Context, string, int64, int64, time.Duration) (bool, error) {
+func (s *cancelOnCall) RunScript(context.Context, string, []string, ...any) (any, error) {
 	s.calls.Add(1)
 	s.cancel()
-	return false, context.Canceled
+	return nil, context.Canceled
 }
 
 // TestAllow_CanceledDuringCall 验证调用过程中 ctx 被取消时不按 fail_open 放行
@@ -200,11 +202,11 @@ func TestAllowN_AboveMax(t *testing.T) {
 	stub := &stubRedis{allowed: true}
 	lim := New(stub, testCfg())
 	rule := Rule{
-		Limit:            yomiredis.MaxRateLimitN + 10,
+		Limit:            MaxRateLimitN + 10,
 		Window:           time.Minute,
 		RedisErrorPolicy: RedisErrorPolicyFailOpen,
 	}
-	err := lim.AllowN(context.Background(), "login:ip:1_2_3_4", yomiredis.MaxRateLimitN+1, rule)
+	err := lim.AllowN(context.Background(), "login:ip:1_2_3_4", MaxRateLimitN+1, rule)
 	if err == nil {
 		t.Fatal("n 超过单次上限应返回错误")
 	}
@@ -235,5 +237,38 @@ func TestAllow_Integration(t *testing.T) {
 	}
 	if err := lim.Allow(ctx, key, rule); !booterrors.Is(err, ErrRateLimited) {
 		t.Fatalf("第 3 次应限流，实际 %v", err)
+	}
+}
+
+func TestWindowQuotaAndInvalidInputs(t *testing.T) {
+	client, done := redistest.NewClient(t)
+	defer done()
+	l := New(yomiredis.NewRedisHelper(client), testCfg())
+	ctx := t.Context()
+	for _, tc := range []struct {
+		key      string
+		limit, n int64
+		window   time.Duration
+	}{
+		{"  ", 10, 1, time.Minute},
+		{"k", 0, 1, time.Minute},
+		{"k", 10, 0, time.Minute},
+		{"k", 10, 1, 0},
+		{"k", 10, 1, 500 * time.Microsecond},
+		{"k", 100, MaxRateLimitN + 1, time.Minute},
+	} {
+		if err := l.AllowN(ctx, tc.key, tc.n, Rule{Limit: tc.limit, Window: tc.window}); err == nil || errors.Is(err, ErrRateLimited) {
+			t.Fatalf("非法参数 %+v: %v", tc, err)
+		}
+	}
+	rule := Rule{Limit: MaxRateLimitN, Window: time.Minute}
+	if err := l.AllowN(ctx, "max_quota", MaxRateLimitN, rule); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Allow(ctx, "max_quota", rule); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("配额用尽后应拒绝: %v", err)
+	}
+	if err := l.AllowN(ctx, "quota", 3, Rule{Limit: 2, Window: time.Minute}); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("超额请求应拒绝: %v", err)
 	}
 }

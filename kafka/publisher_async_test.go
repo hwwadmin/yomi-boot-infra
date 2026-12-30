@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot-infra/worker"
 )
 
@@ -85,13 +86,15 @@ type recordingPublisher struct {
 }
 
 // Publish 实现 Publish 接口（测试桩，记录调用次数）
-func (p *recordingPublisher) Publish(_ context.Context, _ PublishRequest) error {
+func (p *recordingPublisher) Publish(_ context.Context, _ kafkaapi.PublishRequest) error {
 	p.publishCalls++
 	return p.publishErr
 }
 
 // PublishBatch 实现 PublishBatch 接口（测试桩）
-func (p *recordingPublisher) PublishBatch(_ context.Context, _ []PublishRequest) error { return nil }
+func (p *recordingPublisher) PublishBatch(_ context.Context, _ []kafkaapi.PublishRequest) error {
+	return nil
+}
 
 // PublishJSON 实现 PublishJSON 接口（测试桩）
 func (p *recordingPublisher) PublishJSON(_ context.Context, _ string, _ string, _ any) error {
@@ -99,10 +102,12 @@ func (p *recordingPublisher) PublishJSON(_ context.Context, _ string, _ string, 
 }
 
 // PublishAsync 实现 PublishAsync 接口（测试桩）
-func (p *recordingPublisher) PublishAsync(_ context.Context, _ PublishRequest) error { return nil }
+func (p *recordingPublisher) PublishAsync(_ context.Context, _ kafkaapi.PublishRequest) error {
+	return nil
+}
 
 // PublishBatchAsync 实现 PublishBatchAsync 接口（测试桩）
-func (p *recordingPublisher) PublishBatchAsync(_ context.Context, _ []PublishRequest) error {
+func (p *recordingPublisher) PublishBatchAsync(_ context.Context, _ []kafkaapi.PublishRequest) error {
 	return nil
 }
 
@@ -119,7 +124,7 @@ func TestPublishAsync_SubmitTimeoutReturnsError(t *testing.T) {
 	recorder := &recordingPublisher{}
 	asyncPub := newAsyncPublisher(recorder, &submitTimeoutWorker{}, time.Second)
 
-	err := asyncPub.PublishAsync(context.Background(), PublishRequest{
+	err := asyncPub.PublishAsync(context.Background(), kafkaapi.PublishRequest{
 		Topic: "topic",
 		Value: []byte("payload"),
 	})
@@ -136,7 +141,7 @@ func TestPublishAsync_EnqueuedWithoutSyncFallback(t *testing.T) {
 	recorder := &recordingPublisher{}
 	asyncPub := newAsyncPublisher(recorder, &enqueuedWorker{}, time.Second)
 
-	if err := asyncPub.PublishAsync(context.Background(), PublishRequest{
+	if err := asyncPub.PublishAsync(context.Background(), kafkaapi.PublishRequest{
 		Topic: "topic",
 		Value: []byte("payload"),
 	}); err != nil {
@@ -155,7 +160,7 @@ func TestPublishAsync_ReturnsErrorWhenCallerCtxCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := asyncPub.PublishAsync(ctx, PublishRequest{
+	err := asyncPub.PublishAsync(ctx, kafkaapi.PublishRequest{
 		Topic: "topic",
 		Value: []byte("payload"),
 	})
@@ -207,7 +212,7 @@ func TestPublishAsync_SubmitWaitTimeoutWithRealWorker(t *testing.T) {
 	}
 
 	start := time.Now()
-	err = asyncPub.PublishAsync(context.Background(), PublishRequest{
+	err = asyncPub.PublishAsync(context.Background(), kafkaapi.PublishRequest{
 		Topic: "topic",
 		Value: []byte("payload"),
 	})
@@ -224,11 +229,11 @@ func TestPublishAsync_SubmitWaitTimeoutWithRealWorker(t *testing.T) {
 
 // TestClonePublishRequest 验证深拷贝隔离底层切片
 func TestClonePublishRequest(t *testing.T) {
-	original := PublishRequest{
+	original := kafkaapi.PublishRequest{
 		Topic: "topic",
 		Key:   []byte("key"),
 		Value: []byte("value"),
-		Headers: []Header{{
+		Headers: []kafkaapi.Header{{
 			Key:   "h",
 			Value: []byte("hv"),
 		}},
@@ -260,11 +265,11 @@ func TestCloneBytesKeepsNilAndEmpty(t *testing.T) {
 		t.Fatalf("空切片应保持为空切片，实际 %#v", cloned)
 	}
 
-	req := clonePublishRequest(PublishRequest{
+	req := clonePublishRequest(kafkaapi.PublishRequest{
 		Topic:   "topic",
 		Key:     []byte{},
 		Value:   []byte("v"),
-		Headers: []Header{{Key: "h", Value: []byte{}}},
+		Headers: []kafkaapi.Header{{Key: "h", Value: []byte{}}},
 	})
 	if req.Key == nil || len(req.Key) != 0 {
 		t.Fatalf("空 key 应保持为空切片，实际 %#v", req.Key)
@@ -279,13 +284,13 @@ func TestAsyncPublisher_SyncMethodsDelegate(t *testing.T) {
 	rec := &recordingPublisher{}
 	p := newAsyncPublisher(rec, &enqueuedWorker{}, time.Second)
 
-	if err := p.Publish(context.Background(), PublishRequest{Topic: "t", Value: []byte("v")}); err != nil {
+	if err := p.Publish(context.Background(), kafkaapi.PublishRequest{Topic: "t", Value: []byte("v")}); err != nil {
 		t.Fatalf("Publish 委派失败: %v", err)
 	}
 	if rec.publishCalls != 1 {
 		t.Fatalf("Publish 应委托同步生产者，实际调用 %d 次", rec.publishCalls)
 	}
-	if err := p.PublishBatch(context.Background(), []PublishRequest{{Topic: "t", Value: []byte("v")}}); err != nil {
+	if err := p.PublishBatch(context.Background(), []kafkaapi.PublishRequest{{Topic: "t", Value: []byte("v")}}); err != nil {
 		t.Fatalf("PublishBatch 委派失败: %v", err)
 	}
 	if err := p.PublishJSON(context.Background(), "t", "k", map[string]string{"a": "1"}); err != nil {
@@ -304,7 +309,7 @@ func TestAsyncPublisher_PublishBatchAsync(t *testing.T) {
 
 	t.Run("批量校验失败", func(t *testing.T) {
 		p := newAsyncPublisher(&recordingPublisher{}, &enqueuedWorker{}, time.Second)
-		err := p.PublishBatchAsync(context.Background(), []PublishRequest{
+		err := p.PublishBatchAsync(context.Background(), []kafkaapi.PublishRequest{
 			{Topic: "t", Value: []byte("v")},
 			{Topic: "", Value: []byte("v")},
 		})
@@ -315,8 +320,8 @@ func TestAsyncPublisher_PublishBatchAsync(t *testing.T) {
 
 	t.Run("入队成功", func(t *testing.T) {
 		p := newAsyncPublisher(&recordingPublisher{}, &enqueuedWorker{}, time.Second)
-		if err := p.PublishBatchAsync(context.Background(), []PublishRequest{
-			{Topic: "t", Value: []byte("v"), Headers: []Header{{Key: "h", Value: []byte("v")}}},
+		if err := p.PublishBatchAsync(context.Background(), []kafkaapi.PublishRequest{
+			{Topic: "t", Value: []byte("v"), Headers: []kafkaapi.Header{{Key: "h", Value: []byte("v")}}},
 		}); err != nil {
 			t.Fatalf("批量异步入队失败: %v", err)
 		}
@@ -349,7 +354,7 @@ func TestAsyncPublisher_CloseDrainsWorker(t *testing.T) {
 func TestAsyncPublisher_EnqueueOrSyncNilWorker(t *testing.T) {
 	rec := &recordingPublisher{}
 	p := newAsyncPublisher(rec, nil, time.Second)
-	if err := p.PublishAsync(context.Background(), PublishRequest{Topic: "t", Value: []byte("v")}); err != nil {
+	if err := p.PublishAsync(context.Background(), kafkaapi.PublishRequest{Topic: "t", Value: []byte("v")}); err != nil {
 		t.Fatalf("无工作池应同步发送: %v", err)
 	}
 	if rec.publishCalls != 1 {
@@ -358,7 +363,7 @@ func TestAsyncPublisher_EnqueueOrSyncNilWorker(t *testing.T) {
 }
 
 func TestAsyncPublisher_RejectsEmptyTopicAndClosesWithoutSync(t *testing.T) {
-	if err := (&asyncPublisher{}).PublishAsync(context.Background(), PublishRequest{}); err == nil {
+	if err := (&asyncPublisher{}).PublishAsync(context.Background(), kafkaapi.PublishRequest{}); err == nil {
 		t.Fatal("空主题应失败")
 	}
 	if err := (&asyncPublisher{}).Close(); err != nil {

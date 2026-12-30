@@ -6,7 +6,6 @@ package recordhttp
 import (
 	"bytes"
 	"context"
-	"io"
 	"net/http"
 	"path"
 	"strings"
@@ -71,7 +70,7 @@ func (m *HttpRecordMiddleware) Handler() func(http.Handler) http.Handler {
 			var requestBody string
 			var requestBodyTruncated bool
 			// multipart、图片、二进制与访问日志一样不读正文，避免把上传内容读进记录；请求元数据仍采集
-			if m.cfg.RecordRequestBody && !omitBodyByContentType(req.Header.Get("Content-Type")) {
+			if m.cfg.RecordRequestBody && httputil.OmitBodyReason(req.Header.Get("Content-Type")) == "" {
 				var err error
 				requestBody, requestBodyTruncated, err = readRequestBodyForRecord(req, m.cfg.MaxRequestBodySizeOrDefault())
 				if err != nil {
@@ -132,7 +131,7 @@ func (m *HttpRecordMiddleware) buildRecord(
 	blw *bodyRecordWriter,
 ) *accesslog.Record {
 	r := req
-	skipResponseBody := blw == nil || blw.skipped || omitBodyByContentType(w.Header().Get("Content-Type"))
+	skipResponseBody := blw == nil || blw.skipped || httputil.OmitBodyReason(w.Header().Get("Content-Type")) != ""
 	truncated := blw != nil && blw.truncated && !skipResponseBody
 	record := &accesslog.Record{
 		ServiceType:           m.serviceType(),
@@ -189,23 +188,6 @@ func (m *HttpRecordMiddleware) serviceVersion() string {
 	return m.app.Version()
 }
 
-// omitBodyByContentType 判断该 Content-Type 是否不采集正文。
-// 范围与访问日志一致：multipart、图片，以及 octet-stream、pdf、zip、vnd 二进制。
-func omitBodyByContentType(contentType string) bool {
-	ct := strings.ToLower(contentType)
-	switch {
-	case strings.HasPrefix(ct, "multipart/"), strings.HasPrefix(ct, "image/"):
-		return true
-	case strings.Contains(ct, "octet-stream"),
-		strings.Contains(ct, "application/pdf"),
-		strings.Contains(ct, "application/zip"),
-		strings.Contains(ct, "application/vnd."):
-		return true
-	default:
-		return false
-	}
-}
-
 // normalizePath 规范化请求路径，便于与 skip_paths 配置比对
 func normalizePath(requestPath string) string {
 	currentPath := path.Clean(strings.TrimSpace(requestPath))
@@ -219,29 +201,10 @@ func normalizePath(requestPath string) string {
 // maxSize == httputil.Unlimited 时读取完整 body；否则仅读取 maxSize+1 字节用于判断是否截断。
 // 读取失败时关闭 original 并返回错误，不把 body 替换成 http.NoBody。
 func readRequestBodyForRecord(r *http.Request, maxSize int) (string, bool, error) {
-	if r == nil || r.Body == nil {
-		return "", false, nil
-	}
-	if maxSize == 0 {
-		return "", false, nil
-	}
-
-	original := r.Body
-	var recorded []byte
-	var err error
-	replayMax := maxSize
-	if maxSize < 0 {
-		recorded, err = io.ReadAll(original)
-		replayMax = len(recorded)
-	} else {
-		recorded, err = io.ReadAll(io.LimitReader(original, int64(maxSize)+1))
-	}
+	recorded, err := httputil.ReadRequestBody(r, maxSize)
 	if err != nil {
-		_ = original.Close()
 		return requestBodyReadFailed, false, err
 	}
-	httputil.ReplayRequestBody(r, original, recorded, replayMax)
-
 	if len(recorded) == 0 {
 		return "", false, nil
 	}
@@ -293,7 +256,7 @@ func (w *bodyRecordWriter) capture(b []byte) {
 	if w.skipped || w.truncated {
 		return
 	}
-	if omitBodyByContentType(w.Header().Get("Content-Type")) {
+	if httputil.OmitBodyReason(w.Header().Get("Content-Type")) != "" {
 		w.skipped = true
 		return
 	}

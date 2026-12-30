@@ -8,10 +8,9 @@ import (
 )
 
 const (
-	defaultLockTTL                = 30 * time.Second       // defaultLockTTL 是默认锁过期时间
-	defaultAcquireTries           = 32                     // defaultAcquireTries 是默认单次获取尝试次数
-	defaultAcquireDelay           = 100 * time.Millisecond // defaultAcquireDelay 是默认获取重试间隔
-	defaultWatchdogExtendFailures = 2                      // defaultWatchdogExtendFailures 是看门狗连续续期失败次数上限
+	defaultLockTTL      = 30 * time.Second       // defaultLockTTL 是默认锁过期时间
+	defaultAcquireTries = 32                     // defaultAcquireTries 是默认单次获取尝试次数
+	defaultAcquireDelay = 100 * time.Millisecond // defaultAcquireDelay 是默认获取重试间隔
 )
 
 // LockOptions 单次加锁参数。
@@ -101,7 +100,7 @@ type ServiceOption func(*ServiceOptions)
 // WithDefaultLockOptions 设置工厂默认加锁参数
 func WithDefaultLockOptions(opts ...LockOption) ServiceOption {
 	return func(o *ServiceOptions) {
-		o.Default = applyLockOptions(defaultLockOptions(), opts)
+		o.Default = ResolveLockOptions(defaultLockOptions(), opts)
 	}
 }
 
@@ -115,8 +114,8 @@ func defaultLockOptions() LockOptions {
 	}
 }
 
-// applyLockOptions 合并基础参数与 Option 并回填默认值
-func applyLockOptions(base LockOptions, opts []LockOption) LockOptions {
+// ResolveLockOptions 合并基础参数与 Option 并回填默认值
+func ResolveLockOptions(base LockOptions, opts []LockOption) LockOptions {
 	merged := base
 	for _, opt := range opts {
 		if opt != nil {
@@ -162,8 +161,8 @@ func normalizeWatchdogInterval(opts *LockOptions) {
 	opts.WatchdogInterval = interval
 }
 
-// applyServiceOptions 合并工厂级 Option 并规范化默认加锁参数
-func applyServiceOptions(opts []ServiceOption) ServiceOptions {
+// ResolveServiceOptions 合并工厂级 Option 并规范化默认加锁参数
+func ResolveServiceOptions(opts []ServiceOption) ServiceOptions {
 	merged := ServiceOptions{
 		Default: defaultLockOptions(),
 	}
@@ -172,6 +171,6 @@ func applyServiceOptions(opts []ServiceOption) ServiceOptions {
 			opt(&merged)
 		}
 	}
-	merged.Default = applyLockOptions(merged.Default, nil)
+	merged.Default = ResolveLockOptions(merged.Default, nil)
 	return merged
 }

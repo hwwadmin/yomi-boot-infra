@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -53,7 +54,7 @@ func (l watchedLock) TryLock(ctx context.Context) (bool, error) {
 func TestContendedLockDoesNotHoldAdmission(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +95,7 @@ func TestContendedLockDoesNotHoldAdmission(t *testing.T) {
 func TestLockAcquiredAfterGateClosedIsReleased(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatal(err)
 	}

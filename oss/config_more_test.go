@@ -12,6 +12,7 @@ import (
 	aliyunoss "github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
 	"github.com/aws/smithy-go"
 
+	storage "github.com/hwwadmin/yomi-boot-infra/oss/contract"
 	kerrors "github.com/hwwadmin/yomi-boot/errs"
 )
 
@@ -57,7 +58,7 @@ func TestSubConfigValidate(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := tc.cfg.validate()
+			err := tc.cfg.Validate()
 			if tc.wantErr && err == nil {
 				t.Fatalf("%s 应返回错误", tc.name)
 			}
@@ -70,11 +71,11 @@ func TestSubConfigValidate(t *testing.T) {
 
 // TestPutOptions 验证上传可选参数的叠加与 nil 容错
 func TestPutOptions(t *testing.T) {
-	opts := applyPutOptions([]PutOption{WithContentType("application/json"), nil})
+	opts := storage.ApplyPutOptions([]storage.PutOption{storage.WithContentType("application/json"), nil})
 	if opts.ContentType != "application/json" {
 		t.Fatalf("ContentType 期望 application/json，实际 %q", opts.ContentType)
 	}
-	if got := applyPutOptions(nil); got.ContentType != "" {
+	if got := storage.ApplyPutOptions(nil); got.ContentType != "" {
 		t.Fatalf("空选项应得零值，实际 %q", got.ContentType)
 	}
 }
@@ -96,15 +97,12 @@ func TestS3NotFoundCodes(t *testing.T) {
 		if !s3IsNotFound(err) {
 			t.Fatalf("错误码 %s 应判定为不存在", code)
 		}
-		if !rustfsIsNotFound(err) {
-			t.Fatalf("RustFS 侧错误码 %s 应判定为不存在", code)
-		}
 	}
 	other := &smithy.GenericAPIError{Code: "AccessDenied", Message: "m"}
-	if s3IsNotFound(other) || rustfsIsNotFound(other) {
+	if s3IsNotFound(other) {
 		t.Fatal("其他错误码不应判定为不存在")
 	}
-	if s3IsNotFound(errors.New("plain")) || rustfsIsNotFound(errors.New("plain")) {
+	if s3IsNotFound(errors.New("plain")) {
 		t.Fatal("普通错误不应判定为不存在")
 	}
 }
@@ -112,25 +110,19 @@ func TestS3NotFoundCodes(t *testing.T) {
 // TestMapErrorSentinels 验证三侧错误映射的哨兵转换
 func TestMapErrorSentinels(t *testing.T) {
 	notFound := &smithy.GenericAPIError{Code: "NoSuchKey", Message: "m"}
-	for name, mapped := range map[string]error{
-		"s3":     s3MapError(notFound, "msg"),
-		"rustfs": rustfsMapError(notFound, "msg"),
-	} {
-		if !kerrors.Is(mapped, ErrNotFound) {
-			t.Fatalf("%s NotFound 应映射 ErrNotFound，实际 %v", name, mapped)
-		}
+	if !kerrors.Is(s3MapError(notFound, "msg"), storage.ErrNotFound) {
+		t.Fatal("S3 兼容服务的 NotFound 应映射 ErrNotFound")
 	}
-	if !kerrors.Is(aliOSSMapError(aliyunServiceErrorFixture(http.StatusNotFound, "NoSuchKey"), "msg"), ErrNotFound) {
+	if !kerrors.Is(aliOSSMapError(aliyunServiceErrorFixture(http.StatusNotFound, "NoSuchKey"), "msg"), storage.ErrNotFound) {
 		t.Fatal("AliOSS 404 应映射 ErrNotFound")
 	}
 
 	other := errors.New("boom")
 	for name, mapped := range map[string]error{
 		"s3":     s3MapError(other, "msg"),
-		"rustfs": rustfsMapError(other, "msg"),
 		"alioss": aliOSSMapError(other, "msg"),
 	} {
-		if kerrors.Is(mapped, ErrNotFound) {
+		if kerrors.Is(mapped, storage.ErrNotFound) {
 			t.Fatalf("%s 普通错误不应映射 ErrNotFound，实际 %v", name, mapped)
 		}
 		if mapped == nil {

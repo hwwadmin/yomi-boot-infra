@@ -8,10 +8,9 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/hwwadmin/yomi-boot-infra/httprecord"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/recordwire"
-	"github.com/hwwadmin/yomi-boot-infra/redisstream"
+	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/logger"
 )
@@ -30,7 +29,7 @@ type RedisStreamRecordConsumerConfig struct {
 // StartRedisStreamRecordConsumer 启动 HTTP 访问记录 Redis Stream 消费者
 func StartRedisStreamRecordConsumer(
 	parentCtx context.Context,
-	consumer redisstream.ConsumerService,
+	consumer streamapi.ConsumerStarter,
 	id string,
 	cfg RedisStreamRecordConsumerConfig,
 	handler accesslog.Handler,
@@ -51,11 +50,11 @@ func StartRedisStreamRecordConsumer(
 		return errs.New("HTTP 访问记录消费者名不能为空")
 	}
 
-	start, err := httprecord.StreamStart(cfg.Start)
+	start, err := StreamStart(cfg.Start)
 	if err != nil {
 		return err
 	}
-	return consumer.Start(parentCtx, id, redisstream.GroupConfig{
+	return consumer.Start(parentCtx, id, streamapi.GroupConfig{
 		Start:    start,
 		Stream:   cfg.Stream,
 		Group:    cfg.Group,
@@ -64,15 +63,15 @@ func StartRedisStreamRecordConsumer(
 }
 
 // RedisStreamHandler 复用消息解码和结果映射。
-func RedisStreamHandler(handler accesslog.Handler) redisstream.Handler {
-	return func(ctx context.Context, entry redisstream.Entry) redisstream.HandleResult {
+func RedisStreamHandler(handler accesslog.Handler) streamapi.Handler {
+	return func(ctx context.Context, entry streamapi.Entry) streamapi.HandleResult {
 		payload := entry.Payload()
 		if len(payload) == 0 {
 			logger.Warn(ctx, "HTTP 访问记录 Redis Stream 消息无 payload，已丢弃",
 				"stream", entry.Stream,
 				"id", entry.ID,
 			)
-			return redisstream.HandleDead
+			return streamapi.HandleDead
 		}
 
 		var wire recordwire.Record
@@ -82,7 +81,7 @@ func RedisStreamHandler(handler accesslog.Handler) redisstream.Handler {
 				"stream", entry.Stream,
 				"id", entry.ID,
 			)
-			return redisstream.HandleDead
+			return streamapi.HandleDead
 		}
 
 		record := recordwire.ToRecord(wire)
@@ -91,7 +90,7 @@ func RedisStreamHandler(handler accesslog.Handler) redisstream.Handler {
 				"stream", entry.Stream,
 				"id", entry.ID,
 			)
-			return redisstream.HandleDead
+			return streamapi.HandleDead
 		}
 
 		return mapRecordHandlerResultToRedisStream(handler(ctx, record))
@@ -99,15 +98,27 @@ func RedisStreamHandler(handler accesslog.Handler) redisstream.Handler {
 }
 
 // mapRecordHandlerResultToRedisStream 将共用 accesslog.Result 映射为 Redis Stream HandleResult
-func mapRecordHandlerResultToRedisStream(result accesslog.Result) redisstream.HandleResult {
+func mapRecordHandlerResultToRedisStream(result accesslog.Result) streamapi.HandleResult {
 	switch result.Status {
 	case accesslog.OK:
-		return redisstream.HandleAck
+		return streamapi.HandleAck
 	case accesslog.Retry:
-		return redisstream.HandleRetry
+		return streamapi.HandleRetry
 	case accesslog.Drop:
-		return redisstream.HandleDead
+		return streamapi.HandleDead
 	default:
-		return redisstream.HandleDead
+		return streamapi.HandleDead
+	}
+}
+
+// StreamStart 规范化 Redis Stream 新消费组的起始位置。
+func StreamStart(start string) (string, error) {
+	switch strings.TrimSpace(start) {
+	case "", "0":
+		return "0", nil
+	case "$":
+		return "$", nil
+	default:
+		return "", errs.New("http_record.backend.stream_start 仅支持 0 或 $")
 	}
 }

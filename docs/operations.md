@@ -28,7 +28,7 @@
 - Redis Stream 消费者通过 Lua 脚本核对待确认记录的消费者和投递次数。除 Stream 读写命令外，还需允许 `XPENDING`、`EVALSHA` 和 `EVAL`。源流和死信流需在同一 Redis 实例。死信写入与确认在同一脚本中完成，写入失败时消息保留待确认。`__rs_meta` 记录本次来源，二次转存时 `__rs_origin` 保留首跳来源。
 - 超过 3000 个字段的消息转死信时保留顶层 `payload` 和来源，`__rs_meta` 中的 `packed` 为 true。其余字段存入 `__rs_fields_v1`，格式为 JSON 数组，每项包含键和值各自的 Base64 编码。框架读取时自动还原。直接读取死信的工具需要解析该字段。业务字段请避开上述三个 `__rs_` 保留名称。
 - `redis_stream.default_maxlen` 默认为 0。普通流和死信流默认均不按长度裁剪，防止消费停顿时丢失未读或待重试的消息。`XACK` 只确认消费，不删除正文。请按写入速率、记录大小和保留时间规划容量，监控 Redis 内存、流长度、各组积压和待确认数量。定期清理前要确认所有相关消费组的进度和待确认记录。显式配置正数仍按近似长度裁剪，可能删除未读或待重试的消息。
-- HTTP 访问记录使用 Redis Stream 时，新建消费组默认从最早保留的记录开始。若只接收建组后写入的记录，设置 `http_record.consumer.stream_start` 为 `"$"`。现有消费组继续沿用原进度，通用 Redis Stream 消费组的默认起点不变。
+- HTTP 访问记录使用 Redis Stream 时，新建消费组默认从最早保留的记录开始。若只接收建组后写入的记录，设置 `http_record.backend.stream_start` 为 `"$"`。现有消费组继续沿用原进度，通用 Redis Stream 消费组的默认起点不变。
 - Redis Stream 消费期间遇到 `NOGROUP` 时，框架会尝试从 `0` 重建丢失的组，即使首次建组使用了 `"$"`。进度丢失时可能重放仍保留的历史消息，消费者需保证幂等。计划删除消费组时，先停止订阅该组的所有实例。同一消费者会在本批处理和确认结束后再认领待重试消息。不同实例仍可能重复处理耗时过长的消息。
 - 发件箱和死信重投依赖 `wire.Transport` 的同步确认。Kafka 接入使用 `eventkafka.Transport{Sender: pub}`，`kafka.required_acks` 可用默认值 `-1` 或 `1`。普通 Kafka 发布可设为 `0`，事件调度器拒绝使用无确认传输。独立构造事件组件时，确认能力校验失败返回 `wire.ErrAckRequired`。
 - 托管 Stream 订阅要求外借 Redis 客户端设置 `ContextTimeoutEnabled: true`，直接复用原客户端的命令钩子。暂停时先提交已处理消息，恢复时重新核对余下消息的归属与投递代次。

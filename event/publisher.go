@@ -9,6 +9,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/database/dialect"
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
 	"github.com/hwwadmin/yomi-boot-infra/event/cfg"
+	"github.com/hwwadmin/yomi-boot-infra/event/internal/message"
 	"github.com/hwwadmin/yomi-boot-infra/event/model"
 	"github.com/hwwadmin/yomi-boot-infra/event/repo"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake"
@@ -59,8 +60,8 @@ func (p *Publisher) PublishInTx(ctx context.Context, evt Event) error {
 
 func (p *Publisher) publish(ctx context.Context, evt Event) error {
 	if evt.EventID == "" || evt.Topic == "" ||
-		columnTooLong(evt.EventID, maxEventIDLen) ||
-		columnTooLong(evt.Topic, maxTopicLen) {
+		columnTooLong(evt.EventID, message.MaxEventIDLen) ||
+		columnTooLong(evt.Topic, message.MaxTopicLen) {
 		return errs.Sentinel(ErrEventInvalid)
 	}
 

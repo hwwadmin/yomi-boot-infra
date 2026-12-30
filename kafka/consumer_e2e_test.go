@@ -12,6 +12,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/hwwadmin/yomi-boot-infra/kafka"
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot-infra/kafka/kafkatest"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -20,13 +21,13 @@ import (
 // consumeCollector 收集消费到的消息并通过 channel 通知
 type consumeCollector struct {
 	mu      sync.Mutex
-	msgs    []kafka.Message
+	msgs    []kafkaapi.Message
 	results chan struct{}
 }
 
 // handle 记录消息并返回预设结果
-func (c *consumeCollector) handle(result kafka.ConsumeResult) kafka.ConsumeHandler {
-	return func(_ context.Context, msg kafka.Message) kafka.ConsumeResult {
+func (c *consumeCollector) handle(result kafkaapi.ConsumeResult) kafkaapi.ConsumeHandler {
+	return func(_ context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		c.mu.Lock()
 		c.msgs = append(c.msgs, msg)
 		c.mu.Unlock()
@@ -35,9 +36,9 @@ func (c *consumeCollector) handle(result kafka.ConsumeResult) kafka.ConsumeHandl
 }
 
 // handleFunc 按序返回预设结果序列，末尾结果循环使用
-func (c *consumeCollector) handleFunc(results ...kafka.ConsumeResult) kafka.ConsumeHandler {
+func (c *consumeCollector) handleFunc(results ...kafkaapi.ConsumeResult) kafkaapi.ConsumeHandler {
 	idx := 0
-	return func(_ context.Context, msg kafka.Message) kafka.ConsumeResult {
+	return func(_ context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 		c.mu.Lock()
 		c.msgs = append(c.msgs, msg)
 		c.mu.Unlock()
@@ -57,14 +58,14 @@ func (c *consumeCollector) count() int {
 }
 
 // waitForCount 轮询等待消息数达到期望值
-func waitForCount(t *testing.T, c *consumeCollector, want int) []kafka.Message {
+func waitForCount(t *testing.T, c *consumeCollector, want int) []kafkaapi.Message {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if c.count() >= want {
 			c.mu.Lock()
 			defer c.mu.Unlock()
-			return append([]kafka.Message(nil), c.msgs...)
+			return append([]kafkaapi.Message(nil), c.msgs...)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -91,7 +92,7 @@ func TestConsumerE2EAckOK(t *testing.T) {
 	err := manager.Start(
 		context.Background(), "ok-consumer",
 		broker.ConsumerConfig([]string{"e2e-consume-ok"}, "group-ok"),
-		collector.handle(kafka.AckOK()),
+		collector.handle(kafkaapi.AckOK()),
 	)
 	if err != nil {
 		t.Fatalf("启动消费者失败: %v", err)
@@ -120,7 +121,7 @@ func TestConsumerE2ERetryThenAck(t *testing.T) {
 	err := manager.Start(
 		context.Background(), "retry-consumer",
 		broker.ConsumerConfig([]string{"e2e-consume-retry"}, "group-retry"),
-		collector.handleFunc(kafka.Retry(), kafka.Retry(), kafka.AckOK()),
+		collector.handleFunc(kafkaapi.Retry(), kafkaapi.Retry(), kafkaapi.AckOK()),
 	)
 	if err != nil {
 		t.Fatalf("启动消费者失败: %v", err)
@@ -147,7 +148,7 @@ func TestConsumerE2ERetryExhaustedDrops(t *testing.T) {
 	collector := &consumeCollector{}
 	err := manager.Start(
 		context.Background(), "drop-consumer", cfg,
-		collector.handleFunc(kafka.Retry(), kafka.Retry(), kafka.Retry()),
+		collector.handleFunc(kafkaapi.Retry(), kafkaapi.Retry(), kafkaapi.Retry()),
 	)
 	if err != nil {
 		t.Fatalf("启动消费者失败: %v", err)
@@ -170,7 +171,7 @@ func TestConsumerE2EAckDropSkipsMessage(t *testing.T) {
 	err := manager.Start(
 		context.Background(), "skip-consumer",
 		broker.ConsumerConfig([]string{"e2e-consume-skip"}, "group-skip"),
-		collector.handle(kafka.AckDrop()),
+		collector.handle(kafkaapi.AckDrop()),
 	)
 	if err != nil {
 		t.Fatalf("启动消费者失败: %v", err)
@@ -196,8 +197,8 @@ func TestConsumerE2EHandlerPanicRecovered(t *testing.T) {
 	cfg.MaxHandlerRetries = &maxRetries
 
 	collector := &consumeCollector{}
-	handler := func(context.Context, kafka.Message) kafka.ConsumeResult {
-		collector.handle(kafka.Retry())(nil, kafka.Message{})
+	handler := func(context.Context, kafkaapi.Message) kafkaapi.ConsumeResult {
+		collector.handle(kafkaapi.Retry())(nil, kafkaapi.Message{})
 		panic("boom")
 	}
 	if err := manager.Start(context.Background(), "panic-consumer", cfg, handler); err != nil {
@@ -214,7 +215,7 @@ func TestConsumerManagerLifecycle(t *testing.T) {
 	broker := kafkatest.NewMockBroker(t, kafkatest.SeedTopics(1, "e2e-consume-lifecycle"))
 	manager := kafkatest.NewConsumerManager(t, broker)
 	cfg := broker.ConsumerConfig([]string{"e2e-consume-lifecycle"}, "group-lifecycle")
-	handler := (&consumeCollector{}).handle(kafka.AckOK())
+	handler := (&consumeCollector{}).handle(kafkaapi.AckOK())
 	ctx := context.Background()
 
 	if err := manager.Start(ctx, "", cfg, handler); err == nil {
@@ -278,7 +279,7 @@ func TestConsumerE2EStopInterruptsConsume(t *testing.T) {
 	err := manager.Start(
 		context.Background(), "stop-consumer",
 		broker.ConsumerConfig([]string{"e2e-consume-stop"}, "group-stop"),
-		collector.handle(kafka.AckOK()),
+		collector.handle(kafkaapi.AckOK()),
 	)
 	if err != nil {
 		t.Fatalf("启动消费者失败: %v", err)
@@ -299,8 +300,8 @@ func TestConsumerE2EStopInterruptsConsume(t *testing.T) {
 
 type managedConsumer struct {
 	manager    kafka.Manager
-	config     kafka.ConsumerConfig
-	handler    kafka.ConsumeHandler
+	config     kafkaapi.ConsumerConfig
+	handler    kafkaapi.ConsumeHandler
 	connection kafka.ConsumerManagerConfig
 }
 
@@ -330,11 +331,11 @@ func TestManagedConsumerRestart(t *testing.T) {
 	publishRaw(t, broker, topic, "order")
 	probe := &kafkago.Client{Addr: kafkago.TCP(broker.Addr()), Timeout: 3 * time.Second}
 	cfg := broker.ConsumerConfig([]string{topic}, "managed-recovery")
-	for _, outcome := range []kafka.ConsumeResult{kafka.ConsumeRetry, kafka.ConsumeOK} {
+	for _, outcome := range []kafkaapi.ConsumeResult{kafkaapi.ConsumeRetry, kafkaapi.ConsumeOK} {
 		var r *app.Runtime
 		calls := 0
 		b := app.New(app.Options{})
-		consumer := &managedConsumer{connection: broker.ConsumerManagerConfig(), config: cfg, handler: func(ctx context.Context, m kafka.Message) kafka.ConsumeResult {
+		consumer := &managedConsumer{connection: broker.ConsumerManagerConfig(), config: cfg, handler: func(ctx context.Context, m kafkaapi.Message) kafkaapi.ConsumeResult {
 			calls++
 			r.RequestStop(nil)
 			if ctx.Err() != nil || m.Offset != 0 || string(m.Value) != "order" {
@@ -364,7 +365,7 @@ func TestManagedConsumerRestart(t *testing.T) {
 			t.Fatalf("offset response: %+v", res)
 		}
 		part := res.Topics[topic][0]
-		if part.Error != nil || (outcome == kafka.ConsumeRetry && part.CommittedOffset > 0) || (outcome == kafka.ConsumeOK && part.CommittedOffset != 1) {
+		if part.Error != nil || (outcome == kafkaapi.ConsumeRetry && part.CommittedOffset > 0) || (outcome == kafkaapi.ConsumeOK && part.CommittedOffset != 1) {
 			t.Fatalf("%s offset=%d err=%v", outcome, part.CommittedOffset, part.Error)
 		}
 		t.Logf("%s committed offset=%d", outcome, part.CommittedOffset)

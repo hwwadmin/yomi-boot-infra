@@ -1,8 +1,7 @@
-package tokens
+package tokenapi
 
 import (
-	"github.com/hwwadmin/yomi-boot-infra/token"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/capability"
 )
 
-var Service = plugin.Define[token.TokenService]("token.service")
+var Service = capability.Define[TokenService]("token.service")

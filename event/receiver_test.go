@@ -14,12 +14,12 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/database/dbtest"
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
-	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	"github.com/hwwadmin/yomi-boot-infra/event/cfg"
+	"github.com/hwwadmin/yomi-boot-infra/event/internal/message"
 	"github.com/hwwadmin/yomi-boot-infra/event/model"
 	"github.com/hwwadmin/yomi-boot-infra/event/repo"
-	"github.com/hwwadmin/yomi-boot-infra/eventkafka"
-	yomikafka "github.com/hwwadmin/yomi-boot-infra/kafka"
+	"github.com/hwwadmin/yomi-boot-infra/eventapi/wire"
 	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake"
@@ -66,8 +66,8 @@ func TestInboxRetryCountInRedis(t *testing.T) {
 		redis: yomiredis.NewRedisHelper(client),
 		cfg:   cfg.Runtime{ServiceName: "svc"},
 	}
-	msg := yomikafka.Message{Topic: "topic", Partition: 1, Offset: 10}
-	key := receiver.cfg.EventRetryCountKey(msg.Topic, eventkafka.Delivery(msg).Position, "event-1")
+	msg := wire.Delivery{Topic: "topic", Position: "kafka:1:10"}
+	key := receiver.cfg.EventRetryCountKey(msg.Topic, msg.Position, "event-1")
 	if key != "event:receiver:retry:3:svc:5:topic:10:kafka:1:10:event-1" {
 		t.Fatalf("重试计数键不符: %s", key)
 	}
@@ -165,7 +165,7 @@ func TestConfigValidateInboxDlqMaxRetry(t *testing.T) {
 
 // TestInvokeEventHandlerRecoversPanic 验证业务 panic 被转为普通错误，便于进入重试计数
 func TestInvokeEventHandlerRecoversPanic(t *testing.T) {
-	err := invokeEventHandler(func(context.Context, Event) error {
+	err := message.Invoke(func(context.Context, Event) error {
 		panic("boom")
 	}, context.Background(), Event{})
 	if err == nil {
@@ -186,7 +186,7 @@ func TestReceiverMovesToInboxDlqAfterRetryExhausted(t *testing.T) {
 	client, redisCleanup := redistest.NewClient(t)
 	defer redisCleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("创建分布式锁工厂失败: %v", err)
 	}
@@ -204,24 +204,23 @@ func TestReceiverMovesToInboxDlqAfterRetryExhausted(t *testing.T) {
 		cfg.Runtime{ServiceName: "svc", InboxDlqMaxRetry: 2},
 		gen,
 	)
-	handler := eventkafka.Wrap(receiver, func(context.Context, Event) error {
+	handler := bindReceiver(receiver, func(context.Context, Event) error {
 		return fmt.Errorf("business failed")
 	})
-	msg := yomikafka.Message{
-		Topic:     "topic",
-		Partition: 0,
-		Offset:    1,
-		Value:     []byte(`{"eventId":"event-1","topic":"topic","payload":"payload-1"}`),
+	msg := wire.Delivery{
+		Topic:    "topic",
+		Position: "kafka:0:1",
+		Value:    []byte(`{"eventId":"event-1","topic":"topic","payload":"payload-1"}`),
 	}
 	ctx := context.Background()
 
 	for attempt := 1; attempt <= 2; attempt++ {
-		if result := handler(ctx, msg); result != yomikafka.ConsumeRetryManaged {
-			t.Fatalf("第 %d 次失败应重试，实际 %s", attempt, result)
+		if result := handler(ctx, msg); result != wire.Retry {
+			t.Fatalf("第 %d 次失败应重试，实际 %v", attempt, result)
 		}
 	}
-	if result := handler(ctx, msg); result != yomikafka.AckOK() {
-		t.Fatalf("达到最大重试次数后应提交并转入死信，实际 %s", result)
+	if result := handler(ctx, msg); result != wire.Ack {
+		t.Fatalf("达到最大重试次数后应提交并转入死信，实际 %v", result)
 	}
 
 	var dlqRows []model.SysEventInboxDlq
@@ -245,7 +244,7 @@ func TestReceiverMovesToInboxDlqAfterRetryExhausted(t *testing.T) {
 	if inboxCount != 0 {
 		t.Fatalf("业务事务应回滚，inbox 期望 0 条，实际 %d 条", inboxCount)
 	}
-	exists, err := client.Exists(ctx, receiver.cfg.EventRetryCountKey(msg.Topic, eventkafka.Delivery(msg).Position, "event-1")).Result()
+	exists, err := client.Exists(ctx, receiver.cfg.EventRetryCountKey(msg.Topic, msg.Position, "event-1")).Result()
 	if err != nil {
 		t.Fatalf("检查重试计数键失败: %v", err)
 	}
@@ -263,7 +262,7 @@ func TestReceiverRetryCountSharedAcrossReceivers(t *testing.T) {
 
 	client, redisCleanup := redistest.NewClient(t)
 	defer redisCleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("创建分布式锁工厂失败: %v", err)
 	}
@@ -287,22 +286,21 @@ func TestReceiverRetryCountSharedAcrossReceivers(t *testing.T) {
 	}
 
 	fail := func(context.Context, Event) error { return fmt.Errorf("business failed") }
-	msg := yomikafka.Message{
-		Topic:     "topic",
-		Partition: 0,
-		Offset:    7,
-		Value:     []byte(`{"eventId":"event-shared","topic":"topic","payload":"payload-1"}`),
+	msg := wire.Delivery{
+		Topic:    "topic",
+		Position: "kafka:0:7",
+		Value:    []byte(`{"eventId":"event-shared","topic":"topic","payload":"payload-1"}`),
 	}
 	ctx := context.Background()
 
-	if result := eventkafka.Wrap(newReceiver(), fail)(ctx, msg); result != yomikafka.ConsumeRetryManaged {
-		t.Fatalf("第一个接收器的首次失败应重试，实际 %s", result)
+	if result := bindReceiver(newReceiver(), fail)(ctx, msg); result != wire.Retry {
+		t.Fatalf("第一个接收器的首次失败应重试，实际 %v", result)
 	}
-	if result := eventkafka.Wrap(newReceiver(), fail)(ctx, msg); result != yomikafka.ConsumeRetryManaged {
-		t.Fatalf("第二个接收器接手前应重试，实际 %s", result)
+	if result := bindReceiver(newReceiver(), fail)(ctx, msg); result != wire.Retry {
+		t.Fatalf("第二个接收器接手前应重试，实际 %v", result)
 	}
-	if result := eventkafka.Wrap(newReceiver(), fail)(ctx, msg); result != yomikafka.AckOK() {
-		t.Fatalf("跨接收器累加到上限后应提交并转入死信，实际 %s", result)
+	if result := bindReceiver(newReceiver(), fail)(ctx, msg); result != wire.Ack {
+		t.Fatalf("跨接收器累加到上限后应提交并转入死信，实际 %v", result)
 	}
 
 	var count int64
@@ -323,7 +321,7 @@ func TestReceiverRetryCountRedisFailureStaysRetry(t *testing.T) {
 
 	live, liveCleanup := redistest.NewClient(t)
 	defer liveCleanup()
-	factory, err := distlock.NewFactory(live)
+	factory, err := redislock.NewFactory(live)
 	if err != nil {
 		t.Fatalf("创建分布式锁工厂失败: %v", err)
 	}
@@ -343,17 +341,16 @@ func TestReceiverRetryCountRedisFailureStaysRetry(t *testing.T) {
 		cfg.Runtime{ServiceName: "svc", InboxDlqMaxRetry: 0},
 		gen,
 	)
-	handler := eventkafka.Wrap(receiver, func(context.Context, Event) error {
+	handler := bindReceiver(receiver, func(context.Context, Event) error {
 		return fmt.Errorf("business failed")
 	})
-	msg := yomikafka.Message{
-		Topic:     "topic",
-		Partition: 0,
-		Offset:    8,
-		Value:     []byte(`{"eventId":"event-redis-down","topic":"topic","payload":"payload-1"}`),
+	msg := wire.Delivery{
+		Topic:    "topic",
+		Position: "kafka:0:8",
+		Value:    []byte(`{"eventId":"event-redis-down","topic":"topic","payload":"payload-1"}`),
 	}
-	if result := handler(context.Background(), msg); result != yomikafka.ConsumeRetryManaged {
-		t.Fatalf("Redis 计数失败时应重试，实际 %s", result)
+	if result := handler(context.Background(), msg); result != wire.Retry {
+		t.Fatalf("Redis 计数失败时应重试，实际 %v", result)
 	}
 
 	var count int64
@@ -374,7 +371,7 @@ func TestCanceledFailureDoesNotConsumeRetryBudget(t *testing.T) {
 
 	client, redisCleanup := redistest.NewClient(t)
 	defer redisCleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("创建分布式锁工厂失败: %v", err)
 	}
@@ -392,23 +389,22 @@ func TestCanceledFailureDoesNotConsumeRetryBudget(t *testing.T) {
 		gen,
 	)
 	canceled := true
-	handler := eventkafka.Wrap(receiver, func(context.Context, Event) error {
+	handler := bindReceiver(receiver, func(context.Context, Event) error {
 		if canceled {
 			return context.Canceled
 		}
 		return fmt.Errorf("business failed")
 	})
-	msg := yomikafka.Message{
-		Topic:     "topic",
-		Partition: 0,
-		Offset:    9,
-		Value:     []byte(`{"eventId":"event-cancel","topic":"topic","payload":"payload-1"}`),
+	msg := wire.Delivery{
+		Topic:    "topic",
+		Position: "kafka:0:9",
+		Value:    []byte(`{"eventId":"event-cancel","topic":"topic","payload":"payload-1"}`),
 	}
 	ctx := context.Background()
-	if result := handler(ctx, msg); result != yomikafka.ConsumeRetryManaged {
-		t.Fatalf("上下文取消应重试，实际 %s", result)
+	if result := handler(ctx, msg); result != wire.Retry {
+		t.Fatalf("上下文取消应重试，实际 %v", result)
 	}
-	exists, err := client.Exists(ctx, receiver.cfg.EventRetryCountKey(msg.Topic, eventkafka.Delivery(msg).Position, "event-cancel")).Result()
+	exists, err := client.Exists(ctx, receiver.cfg.EventRetryCountKey(msg.Topic, msg.Position, "event-cancel")).Result()
 	if err != nil {
 		t.Fatalf("检查重试计数键失败: %v", err)
 	}
@@ -417,11 +413,11 @@ func TestCanceledFailureDoesNotConsumeRetryBudget(t *testing.T) {
 	}
 
 	canceled = false
-	if result := handler(ctx, msg); result != yomikafka.ConsumeRetryManaged {
-		t.Fatalf("取消之后的首次业务失败应重试，实际 %s", result)
+	if result := handler(ctx, msg); result != wire.Retry {
+		t.Fatalf("取消之后的首次业务失败应重试，实际 %v", result)
 	}
-	if result := handler(ctx, msg); result != yomikafka.AckOK() {
-		t.Fatalf("第二次业务失败应达到上限并提交，实际 %s", result)
+	if result := handler(ctx, msg); result != wire.Ack {
+		t.Fatalf("第二次业务失败应达到上限并提交，实际 %v", result)
 	}
 }
 
@@ -432,57 +428,11 @@ type scriptRedis struct {
 	delErr  error
 }
 
-func (scriptRedis) OpsStr4Set(context.Context, string, string, time.Duration) error { return nil }
-
-func (scriptRedis) OpsStr4SetNoTTL(context.Context, string, string) error { return nil }
-
-func (scriptRedis) OpsStr4SetJSON(context.Context, string, any, time.Duration) error {
-	return nil
-}
-
-func (scriptRedis) OpsStr4SetJSONNoTTL(context.Context, string, any) error { return nil }
-
-func (scriptRedis) OpsStr4Get(context.Context, string) (string, bool, error) {
-	return "", false, nil
-}
-
-func (scriptRedis) OpsStr4GetJSON(context.Context, string, any) (bool, error) { return false, nil }
-
-func (scriptRedis) OpsHash4Set(context.Context, string, map[string]any, time.Duration) error {
-	return nil
-}
-
-func (scriptRedis) OpsHash4Get(context.Context, string, string) (string, bool, error) {
-	return "", false, nil
-}
-
-func (scriptRedis) OpsHash4GetAll(context.Context, string) (map[string]string, bool, error) {
-	return nil, false, nil
-}
-
 func (s scriptRedis) OpsKey4Delete(context.Context, ...string) error { return s.delErr }
-
-func (scriptRedis) OpsKey4Exists(context.Context, string) (bool, error) {
-	return false, nil
-}
-
-func (scriptRedis) OpsKey4Expire(context.Context, string, time.Duration) (bool, error) {
-	return false, nil
-}
-
-func (scriptRedis) OpsSet4Add(context.Context, string, ...string) error { return nil }
-
-func (scriptRedis) OpsSet4Remove(context.Context, string, ...string) error { return nil }
 
 func (s scriptRedis) OpsScript4Eval(context.Context, string, []string, ...any) (any, error) {
 	return s.result, s.evalErr
 }
-
-func (scriptRedis) OpsRateLimit4Allow(context.Context, string, int64, int64, time.Duration) (bool, error) {
-	return false, nil
-}
-
-func (scriptRedis) OpsSet4Members(context.Context, string) ([]string, error) { return nil, nil }
 
 type failIDGen struct{}
 
@@ -543,12 +493,12 @@ func TestReceiverChildTimeoutHonorsZeroRetryBudget(t *testing.T) {
 	defer done()
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := NewReceiver(repo.NewInboxRepo(db), repo.NewInboxDlqRepo(db), tx.NewLocalRunner(db), factory, yomiredis.NewRedisHelper(client), cfg.Runtime{ServiceName: "svc", InboxDlqMaxRetry: 0}, snowflake.MustNewGenerator(2))
-	h := eventkafka.Wrap(r, func(ctx context.Context, e Event) error {
+	h := bindReceiver(r, func(ctx context.Context, e Event) error {
 		if e.EventID == "next" {
 			return nil
 		}
@@ -562,8 +512,8 @@ func TestReceiverChildTimeoutHonorsZeroRetryBudget(t *testing.T) {
 	})
 	ctx := context.Background()
 	for i, id := range []string{"slow", "next"} {
-		msg := yomikafka.Message{Topic: "orders", Offset: int64(i), Value: []byte(fmt.Sprintf(`{"eventId":%q,"topic":"orders"}`, id))}
-		if got := h(ctx, msg); got != yomikafka.AckOK() {
+		msg := wire.Delivery{Topic: "orders", Position: fmt.Sprint(i), Value: []byte(fmt.Sprintf(`{"eventId":%q,"topic":"orders"}`, id))}
+		if got := h(ctx, msg); got != wire.Ack {
 			t.Fatalf("%s 应完成消费或死信持久化: %v", id, got)
 		}
 	}
@@ -574,4 +524,16 @@ func TestReceiverChildTimeoutHonorsZeroRetryBudget(t *testing.T) {
 	if exists, err := r.inboxRepo.Exists(ctx, "svc", "next"); err != nil || !exists {
 		t.Fatalf("后续消息未入库: %v %v", exists, err)
 	}
+}
+
+// errIDGen 固定返回错误的雪花 ID 生成器桩
+type errIDGen struct {
+	err error
+}
+
+// NextID 返回预设错误
+func (g errIDGen) NextID() (int64, error) { return 0, g.err }
+
+func bindReceiver(receiver wire.Receiver, fn wire.Handler) func(context.Context, wire.Delivery) wire.Outcome {
+	return func(ctx context.Context, msg wire.Delivery) wire.Outcome { return receiver.Receive(ctx, msg, fn) }
 }

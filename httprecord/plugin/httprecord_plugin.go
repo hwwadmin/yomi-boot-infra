@@ -8,6 +8,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/httprecord"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	records "github.com/hwwadmin/yomi-boot-infra/httprecord/contract"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/config"
 	"github.com/hwwadmin/yomi-boot/metrics/meter"
 	"github.com/hwwadmin/yomi-boot/plugin"
@@ -18,11 +19,24 @@ const (
 	ConsumerName = "httprecord-consumer"
 )
 
+type Factory func(BootConfig) (plugin.Spec, error)
+
+// WithOptions 仅在角色启用时绑定所选后端的配置，拒绝未知字段。
+func WithOptions[T any](build func(httprecord.ConsumerConfig, T) (plugin.Spec, error)) Factory {
+	return func(c BootConfig) (plugin.Spec, error) {
+		var options T
+		if err := config.Decode(c.Backend, &options); err != nil {
+			return plugin.Spec{}, fmt.Errorf("http_record.backend (%s): %w", c.ProviderOrDefault(), err)
+		}
+		return build(c.Consumer, options)
+	}
+}
+
 // Backend 分别在 Build 阶段校验并生成发布和订阅计划。未选中的角色不会调用工厂。
 type Backend struct {
 	Provider  string
-	Publisher func(httprecord.Config) (plugin.Spec, error)
-	Consumer  func(httprecord.Config) (plugin.Spec, error)
+	Publisher Factory
+	Consumer  Factory
 }
 
 // Definitions 按规范化的名称注册后端。内存队列自带本地消费者，只有远端订阅拥有消费开关。
@@ -36,13 +50,12 @@ func Definitions(backends ...Backend) []plugin.Definition {
 			if err != nil {
 				return plugin.Spec{}, err
 			}
-			cfg := c.ToConfig()
-			provider := cfg.ProviderOrDefault()
+			provider := c.ProviderOrDefault()
 			build := registry[provider].Publisher
 			if build == nil {
 				return plugin.Spec{}, fmt.Errorf("http_record: missing publisher backend %q", provider)
 			}
-			return build(cfg)
+			return build(c)
 		}),
 		definition(ConsumerName, "consumer.enabled", func(c BootConfig) (plugin.Spec, error) {
 			if !c.subscribe() {
@@ -51,19 +64,18 @@ func Definitions(backends ...Backend) []plugin.Definition {
 			if err != nil {
 				return plugin.Spec{}, err
 			}
-			cfg := c.ToConfig()
-			provider := cfg.ProviderOrDefault()
+			provider := c.ProviderOrDefault()
 			build := registry[provider].Consumer
 			if build == nil {
 				return plugin.Spec{}, fmt.Errorf("http_record: missing consumer backend %q", provider)
 			}
-			return build(cfg)
+			return build(c)
 		}),
 	}
 }
 
 func register(backends []Backend) (map[string]Backend, error) {
-	registry := map[string]Backend{httprecord.ProviderMemory: {Publisher: memorySpec}}
+	registry := map[string]Backend{httprecord.ProviderMemory: {Publisher: WithOptions(memorySpec)}}
 	for _, b := range backends {
 		key := strings.ToLower(strings.TrimSpace(b.Provider))
 		if key == "" {
@@ -88,15 +100,15 @@ func definition(id, key string, selectSpec func(BootConfig) (plugin.Spec, error)
 }
 
 // 内存队列与消费协程由同一实例持有，不单独充当应用入口。
-func memorySpec(cfg httprecord.Config) (plugin.Spec, error) {
-	if err := cfg.Memory.Validate(); err != nil {
+func memorySpec(_ httprecord.ConsumerConfig, cfg httprecord.MemoryConfig) (plugin.Spec, error) {
+	if err := cfg.Validate(); err != nil {
 		return plugin.Spec{}, err
 	}
 	return plugin.Spec{
 		Enabled:  true,
-		Provides: []plugin.Port{records.Service.Port()},
-		Requires: []plugin.Port{records.Handler.Port()},
-		New:      func() plugin.Unit { return &memoryUnit{cfg: cfg.Memory} },
+		Provides: []capability.Port{records.Service.Port()},
+		Requires: []capability.Port{records.Handler.Port()},
+		New:      func() plugin.Unit { return &memoryUnit{cfg: cfg} },
 	}, nil
 }
 

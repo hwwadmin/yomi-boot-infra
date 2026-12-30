@@ -12,6 +12,7 @@ import (
 	ids "github.com/hwwadmin/yomi-boot-infra/snowflake/contract"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/boot/base"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
 	"github.com/hwwadmin/yomi-boot/web/httpserver"
@@ -22,7 +23,7 @@ func buildHTTPProbe(t *testing.T, b *app.Builder) (*app.Runtime, *httptest.Respo
 	t.Helper()
 	var r *app.Runtime
 	resp := httptest.NewRecorder()
-	job := plugin.Job("request", []plugin.Port{httpserver.Handler.Port()}, func(s plugin.Scope) plugin.StartFunc {
+	job := plugin.Job("request", []capability.Port{httpserver.Handler.Port()}, func(s plugin.Scope) plugin.StartFunc {
 		handler := plugin.MustGet(s, httpserver.Handler)
 		return func(_ context.Context, g plugin.Tasks) error {
 			return g.Loop("send", func(w plugin.Work) error {
@@ -117,7 +118,7 @@ func TestStandardPruningAndOrderedMiddleware(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		logger := plugin.Fixed("logger", plugin.Value(base.Log, nil, func(context.Context, plugin.Scope) (plugin.ContextBinder, error) { return testLog{}, nil }, nil))
+		logger := plugin.Fixed("logger", plugin.Value(base.Log, nil, func(context.Context, plugin.Scope) (capability.ContextBinder, error) { return testLog{}, nil }, nil))
 		if err := b.Replace("logger", logger); err != nil {
 			t.Fatal(err)
 		}

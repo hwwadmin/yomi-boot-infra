@@ -33,8 +33,6 @@ const (
 	// 与 t_sys_event_inbox、t_sys_event_outbox 及两侧死信表的 varchar 列宽一致。
 	// MySQL utf8mb4 和 PostgreSQL 的 varchar(N) 都按字符计，这里用 rune 数。
 	maxServiceNameLen = 100
-	maxEventIDLen     = 100
-	maxTopicLen       = 200
 )
 
 // ReplayPolicy 决定 Inbox 死信是否使用支持确认的发布者重投。

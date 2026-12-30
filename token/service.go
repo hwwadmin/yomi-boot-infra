@@ -11,43 +11,27 @@ import (
 	"time"
 
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	tokenapi "github.com/hwwadmin/yomi-boot-infra/token/contract"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
-
-// ErrTokenInvalid 令牌无效或已过期
-var ErrTokenInvalid = errs.NewNoStack("TOKEN_INVALID")
-
-// TokenService 表示令牌服务能力接口
-type TokenService interface {
-	// Issue 签发新的访问令牌
-	Issue(ctx context.Context, session *TokenSession) (string, error)
-	// Validate 校验令牌并返回会话快照
-	Validate(ctx context.Context, token string) (*TokenSession, error)
-	// Revoke 使指定令牌立即失效
-	Revoke(ctx context.Context, token string) error
-	// RevokeByTokenHash 撤销 ListByUserID 返回的指定存储哈希对应的令牌；入参是 TokenHash，不是明文令牌
-	RevokeByTokenHash(ctx context.Context, tokenHash string) error
-	// RevokeByUserID 使指定用户的全部令牌立即失效
-	RevokeByUserID(ctx context.Context, userID int64) error
-}
 
 const issueLockKeySuffix = ":lock:issue:user:"
 
 // Service 表示令牌基础服务
 type Service struct {
 	generator       Generator
-	store           Store
+	store           tokenapi.Store
 	authConfig      Config
 	ttl             time.Duration
 	distLockFactory distlock.DistLockFactory
 }
 
-var _ TokenService = (*Service)(nil)
+var _ tokenapi.TokenService = (*Service)(nil)
 
 // NewService 创建令牌基础服务；generator、store 为 nil，或单点登录模式下 distLockFactory 为 nil 时 panic
 func NewService(
 	generator Generator,
-	store Store,
+	store tokenapi.Store,
 	authConfig Config,
 	distLockFactory distlock.DistLockFactory,
 ) *Service {
@@ -71,12 +55,12 @@ func NewService(
 }
 
 // Issue 签发新的访问令牌
-func (s *Service) Issue(ctx context.Context, session *TokenSession) (string, error) {
+func (s *Service) Issue(ctx context.Context, session *tokenapi.TokenSession) (string, error) {
 	if err := validateTokenTTLMinutes(s.authConfig.TokenTTLMinutes); err != nil {
 		return "", err
 	}
 	if session == nil {
-		session = &TokenSession{}
+		session = &tokenapi.TokenSession{}
 	}
 
 	now := time.Now()
@@ -87,7 +71,7 @@ func (s *Service) Issue(ctx context.Context, session *TokenSession) (string, err
 		session.ExpireAt = session.IssuedAt.Add(s.ttl)
 	}
 	session.AllowMultiLogin = s.authConfig.AllowMultiLogin
-	if err := validateSessionSnapshot(session); err != nil {
+	if err := tokenapi.ValidateSessionSnapshot(session); err != nil {
 		return "", errs.Wrap(err, "令牌会话不合法")
 	}
 	if s.authConfig.AllowMultiLogin {
@@ -115,7 +99,7 @@ func (s *Service) Issue(ctx context.Context, session *TokenSession) (string, err
 
 // issueToken 生成新令牌并持久化。
 // 单点登录把写新会话和删旧会话放进同一次 Lua 提交，新会话未写入时不会清掉旧会话；调用方须持有 userID 锁。
-func (s *Service) issueToken(ctx context.Context, session *TokenSession) (string, error) {
+func (s *Service) issueToken(ctx context.Context, session *tokenapi.TokenSession) (string, error) {
 	tokenValue, err := s.generator.NewToken()
 	if err != nil {
 		return "", err
@@ -141,9 +125,9 @@ func issueLockKey(storePrefix string, userID int64) string {
 }
 
 // Validate 校验令牌并返回会话快照
-func (s *Service) Validate(ctx context.Context, token string) (*TokenSession, error) {
+func (s *Service) Validate(ctx context.Context, token string) (*tokenapi.TokenSession, error) {
 	if token == "" {
-		return nil, errs.Sentinel(ErrTokenInvalid)
+		return nil, errs.Sentinel(tokenapi.ErrTokenInvalid)
 	}
 
 	session, err := s.store.Load(ctx, s.authConfig.StorePrefix, token)
@@ -151,21 +135,21 @@ func (s *Service) Validate(ctx context.Context, token string) (*TokenSession, er
 		return nil, err
 	}
 	if session == nil {
-		return nil, errs.Sentinel(ErrTokenInvalid)
+		return nil, errs.Sentinel(tokenapi.ErrTokenInvalid)
 	}
-	if err := validateSessionSnapshot(session); err != nil {
-		return nil, errs.Sentinel(ErrTokenInvalid)
+	if err := tokenapi.ValidateSessionSnapshot(session); err != nil {
+		return nil, errs.Sentinel(tokenapi.ErrTokenInvalid)
 	}
 	if session.Expired() {
 		_ = s.store.Delete(ctx, s.authConfig.StorePrefix, token)
-		return nil, errs.Sentinel(ErrTokenInvalid)
+		return nil, errs.Sentinel(tokenapi.ErrTokenInvalid)
 	}
 
 	return session, nil
 }
 
 // ListByUserID 根据用户ID读取全部有效令牌及其会话快照；返回的 TokenHash 可配合 RevokeByTokenHash 撤销对应会话
-func (s *Service) ListByUserID(ctx context.Context, userID int64) ([]*UserTokenSession, error) {
+func (s *Service) ListByUserID(ctx context.Context, userID int64) ([]*tokenapi.UserTokenSession, error) {
 	if userID <= 0 {
 		return nil, errs.Sentinel(errs.ErrInvalidInput)
 	}
@@ -197,7 +181,7 @@ func (s *Service) ListByUserID(ctx context.Context, userID int64) ([]*UserTokenS
 // Revoke 使指定令牌立即失效
 func (s *Service) Revoke(ctx context.Context, token string) error {
 	if token == "" {
-		return errs.Sentinel(ErrTokenInvalid)
+		return errs.Sentinel(tokenapi.ErrTokenInvalid)
 	}
 
 	return s.store.Delete(ctx, s.authConfig.StorePrefix, token)
@@ -206,7 +190,7 @@ func (s *Service) Revoke(ctx context.Context, token string) error {
 // RevokeByTokenHash 撤销指定存储哈希对应的令牌；tokenHash 为 ListByUserID 返回的 TokenHash 值，不是明文令牌
 func (s *Service) RevokeByTokenHash(ctx context.Context, tokenHash string) error {
 	if strings.TrimSpace(tokenHash) == "" {
-		return errs.Sentinel(ErrTokenInvalid)
+		return errs.Sentinel(tokenapi.ErrTokenInvalid)
 	}
 
 	return s.store.DeleteByTokenHash(ctx, s.authConfig.StorePrefix, tokenHash)
@@ -219,19 +203,4 @@ func (s *Service) RevokeByUserID(ctx context.Context, userID int64) error {
 	}
 
 	return s.store.DeleteByUserID(ctx, s.authConfig.StorePrefix, userID)
-}
-
-// validateSessionSnapshot 校验令牌会话快照的关键字段
-func validateSessionSnapshot(session *TokenSession) error {
-	if session == nil {
-		return errs.New("令牌会话不能为空")
-	}
-	if session.UserID <= 0 {
-		return errs.New("用户ID不能为空")
-	}
-	if session.IssuedAt.IsZero() {
-		return errs.New("签发时间不能为空")
-	}
-
-	return nil
 }

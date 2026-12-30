@@ -10,6 +10,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/database/dialect"
 	"github.com/hwwadmin/yomi-boot-infra/database/tx"
 	"github.com/hwwadmin/yomi-boot/app"
+	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
@@ -43,7 +44,7 @@ func TestLocalTxUsesBorrowedSource(t *testing.T) {
 					return rollback
 				})
 			}}
-			if err := b.Use(plugin.Fixed("probe", plugin.Spec{Enabled: true, Requires: []plugin.Port{database.Tx.Port()}, New: func() plugin.Unit { return probe }})); err != nil {
+			if err := b.Use(plugin.Fixed("probe", plugin.Spec{Enabled: true, Requires: []capability.Port{database.Tx.Port()}, New: func() plugin.Unit { return probe }})); err != nil {
 				t.Fatal(err)
 			}
 			r, err := b.Build(t.Context())

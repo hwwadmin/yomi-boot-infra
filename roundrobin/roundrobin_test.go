@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/hwwadmin/yomi-boot-infra/distlock"
+	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/appctx"
 	"github.com/hwwadmin/yomi-boot/task"
@@ -89,7 +90,7 @@ func TestRun_executesTask(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -129,7 +130,7 @@ func TestRun_contextCancel(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -160,7 +161,7 @@ func TestStart_invalidConfig(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -197,7 +198,7 @@ func TestTick_unlockAfterPanic(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -251,7 +252,7 @@ func TestTick_cancelsTaskOnLockLost(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -292,7 +293,7 @@ func TestTick_maxRunDurationCancelsTask(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client)
+	factory, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatalf("NewFactory: %v", err)
 	}
@@ -329,7 +330,7 @@ func TestTick_zeroMaxRunDurationOverridesFactoryDefault(t *testing.T) {
 	client, cleanup := redistest.NewClient(t)
 	defer cleanup()
 
-	factory, err := distlock.NewFactory(client,
+	factory, err := redislock.NewFactory(client,
 		distlock.WithDefaultLockOptions(
 			distlock.WithWatchdogInterval(30*time.Millisecond),
 			distlock.WithMaxHoldDuration(100*time.Millisecond),
@@ -459,7 +460,7 @@ func (f *panicOnceFactory) GetLock(key string, opts ...distlock.LockOption) dist
 func TestRoundRobinRetriesAfterLockPanic(t *testing.T) {
 	client, done := redistest.NewClient(t)
 	defer done()
-	real, err := distlock.NewFactory(client)
+	real, err := redislock.NewFactory(client)
 	if err != nil {
 		t.Fatal(err)
 	}

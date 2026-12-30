@@ -15,7 +15,6 @@ import (
 
 	"github.com/hwwadmin/yomi-boot-infra/httprecord"
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
-	"github.com/hwwadmin/yomi-boot-infra/token"
 	"github.com/hwwadmin/yomi-boot/masking"
 	"github.com/hwwadmin/yomi-boot/traceid"
 	"github.com/hwwadmin/yomi-boot/web/httptestutil"
@@ -88,7 +87,7 @@ func newTestMaskService(t *testing.T) *masking.Service {
 func newTestEngine(t *testing.T, cfg httprecord.Config, svc accesslog.Service, mask *masking.Service) *httptestutil.Mux {
 	t.Helper()
 	engine := httptestutil.New()
-	engine.Use(Middleware(svc, cfg, stubApp{}, mask, token.SessionIdentity))
+	engine.Use(Middleware(svc, cfg, stubApp{}, mask, testIdentity))
 	return engine
 }
 
@@ -101,7 +100,7 @@ func authenticatedRequest(method, target, body string) *http.Request {
 		reader = strings.NewReader(body)
 	}
 	req := httptest.NewRequest(method, target, reader)
-	ctx := token.WithSession(req.Context(), &token.TokenSession{UserID: 7, ClientType: "admin"})
+	ctx := context.WithValue(req.Context(), testUserKey{}, int64(7))
 	ctx = traceid.ContextWithTraceparent(ctx, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 	return req.WithContext(ctx)
 }
@@ -431,4 +430,13 @@ func TestMiddlewareNilAppPanics(t *testing.T) {
 		}
 	}()
 	Middleware(nil, httprecord.Config{}, nil, nil, nil)
+}
+
+type testUserKey struct{}
+
+func testIdentity(ctx context.Context) (int64, string) {
+	if id, ok := ctx.Value(testUserKey{}).(int64); ok {
+		return id, "admin"
+	}
+	return 0, ""
 }

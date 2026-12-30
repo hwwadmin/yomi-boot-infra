@@ -15,6 +15,6 @@ func Definition() plugin.Definition {
 		if !c.EnabledOrDefault() {
 			return plugin.Disabled(SectionKey + ".enabled=false")
 		}
-		return plugin.Value(storage.Primary, nil, func(context.Context, plugin.Scope) (oss.Storage, error) { return oss.New(c.ToConfig()) }, nil)
+		return plugin.Value(storage.Primary, nil, func(context.Context, plugin.Scope) (storage.Storage, error) { return oss.New(c.ToConfig()) }, nil)
 	})
 }

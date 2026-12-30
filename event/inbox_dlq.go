@@ -57,15 +57,15 @@ func (d *InboxDlqHandler) Schedule(schedule roundrobin.Schedule, factory distloc
 		return err
 	}
 	name := d.cfg.RoundRobinName("MqEventInboxDlqReplay")
-	if err := schedule(roundrobin.Simple(name, d.cfg.InboxDlqFrequency), d.processDlq, factory); err != nil {
+	if err := schedule(roundrobin.Simple(name, d.cfg.InboxDlqFrequency), d.ReplayBatch, factory); err != nil {
 		return errs.Wrap(err, "event: 启动收件箱死信重投失败(%s)", name)
 	}
 	logger.InfoWithoutCtx("[消息队列事件]收件箱死信重投服务名", "name", name)
 	return nil
 }
 
-// processDlq 拉取到期的收件箱死信并逐条重新投递
-func (d *InboxDlqHandler) processDlq(ctx context.Context) error {
+// ReplayBatch 拉取到期的收件箱死信并逐条重新投递
+func (d *InboxDlqHandler) ReplayBatch(ctx context.Context) error {
 	rows, err := d.dlqRepo.Fetch(ctx, d.cfg.ServiceName, d.cfg.InboxDlqSize, time.Now())
 	if err != nil {
 		return err

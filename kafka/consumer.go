@@ -10,6 +10,7 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
+	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot/appctx"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/logger"
@@ -64,18 +65,14 @@ type consumerManager struct {
 	closed     bool                      // 和 entries 共用 mu，关闭后不再接受 Start
 }
 
-type Subscriptions interface {
-	Subscribe(context.Context, task.Gate, string, ConsumerConfig, ConsumeHandler) error
-}
-
 type Manager interface {
 	ConsumerService
-	Subscriptions
+	kafkaapi.Subscriptions
 	CloseContext(context.Context) error
 }
 
 // Subscribe 在启动阶段校验参数，应用就绪后才创建 reader。任务返回即已关闭 reader。
-func (m *consumerManager) Subscribe(ctx context.Context, g task.Gate, id string, cfg ConsumerConfig, handler ConsumeHandler) error {
+func (m *consumerManager) Subscribe(ctx context.Context, g task.Gate, id string, cfg kafkaapi.ConsumerConfig, handler kafkaapi.ConsumeHandler) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -103,8 +100,7 @@ func (m *consumerManager) Subscribe(ctx context.Context, g task.Gate, id string,
 
 // ConsumerService 表示 Kafka 消费者管理能力接口
 type ConsumerService interface {
-	// Start 启动消费者，handler 通过 ConsumeResult 返回处理结果
-	Start(parentCtx context.Context, id string, cfg ConsumerConfig, handler ConsumeHandler) error
+	kafkaapi.ConsumerStarter
 	// Stop 停止并移除指定消费者
 	Stop(id string) error
 	// StopAll 停止当前全部消费者，之后仍可 Start
@@ -176,8 +172,8 @@ func newConsumerRuntime(cfg ConsumerManagerConfig, conn connection) consumerRunt
 func (m *consumerManager) Start(
 	parentCtx context.Context,
 	id string,
-	cfg ConsumerConfig,
-	handler ConsumeHandler,
+	cfg kafkaapi.ConsumerConfig,
+	handler kafkaapi.ConsumeHandler,
 ) error {
 	if handler == nil {
 		return errs.New("消费处理函数不能为空")
@@ -267,7 +263,7 @@ func (m *consumerManager) stopAll(ctx context.Context, permanent bool) error {
 func (m *consumerManager) reserve(
 	parentCtx context.Context,
 	id string,
-	cfg ConsumerConfig,
+	cfg kafkaapi.ConsumerConfig,
 ) (*consumerEntry, error) {
 	if id == "" {
 		return nil, errs.New("kafka 消费者标识不能为空")
@@ -331,7 +327,7 @@ func (e *consumerEntry) open() *consumer {
 }
 
 // run 阻塞消费消息。重试时在同一条消息上退避，成功或丢弃时提交偏移量
-func (c *consumer) run(ctx context.Context, handler ConsumeHandler) error {
+func (c *consumer) run(ctx context.Context, handler kafkaapi.ConsumeHandler) error {
 	if handler == nil {
 		return errs.New("消费处理函数不能为空")
 	}
@@ -348,7 +344,7 @@ func (c *consumer) run(ctx context.Context, handler ConsumeHandler) error {
 	}
 }
 
-func (c *consumer) processFetched(ctx context.Context, handler ConsumeHandler, msg kafkago.Message) error {
+func (c *consumer) processFetched(ctx context.Context, handler kafkaapi.ConsumeHandler, msg kafkago.Message) error {
 	if c.work != nil {
 		done, ok := c.work.AwaitAdmission()
 		if !ok {
@@ -363,8 +359,8 @@ func (c *consumer) processFetched(ctx context.Context, handler ConsumeHandler, m
 // processMessageWithRetry 处理单条消息。重试时在同一条消息上退避，成功或丢弃时提交偏移量
 func (c *consumer) processMessageWithRetry(
 	ctx context.Context,
-	handler ConsumeHandler,
-	msg Message,
+	handler kafkaapi.ConsumeHandler,
+	msg kafkaapi.Message,
 	kafkaMsg kafkago.Message,
 ) error {
 	retryCtx := ctx
@@ -380,16 +376,16 @@ func (c *consumer) processMessageWithRetry(
 		attempt.Value = cloneBytes(msg.Value)
 		attempt.Headers = cloneHeaders(msg.Headers)
 		result := invokeConsumeHandler(ctx, handler, attempt)
-		if result != ConsumeOK && result != ConsumeRetry && result != ConsumeRetryManaged && result != ConsumeDrop {
+		if result != kafkaapi.ConsumeOK && result != kafkaapi.ConsumeRetry && result != kafkaapi.ConsumeRetryManaged && result != kafkaapi.ConsumeDrop {
 			logger.Warn(ctx, "Kafka 消费结果未知，已按可重试处理", "status", result.String())
-			result = ConsumeRetry
+			result = kafkaapi.ConsumeRetry
 		}
-		if result == ConsumeOK || result == ConsumeDrop {
+		if result == kafkaapi.ConsumeOK || result == kafkaapi.ConsumeDrop {
 			if err := c.commitMessageWithRetry(ctx, kafkaMsg); err != nil {
 				logConsumeCommitFailed(ctx, msg, err)
 				return err
 			}
-			if result == ConsumeDrop {
+			if result == kafkaapi.ConsumeDrop {
 				logConsumeDrop(ctx, msg, result)
 			}
 			return nil
@@ -404,7 +400,7 @@ func (c *consumer) processMessageWithRetry(
 				return err
 			}
 		}
-		if result != ConsumeRetryManaged && c.maxHandlerRetries >= 0 && retries >= c.maxHandlerRetries {
+		if result != kafkaapi.ConsumeRetryManaged && c.maxHandlerRetries >= 0 && retries >= c.maxHandlerRetries {
 			if err := c.commitMessageWithRetry(ctx, kafkaMsg); err != nil {
 				logConsumeCommitFailed(ctx, msg, err)
 				return err
@@ -417,7 +413,7 @@ func (c *consumer) processMessageWithRetry(
 			m.Add("kafka_retries_total", 1)
 		}
 		logConsumeRetry(ctx, msg, result)
-		if result != ConsumeRetryManaged {
+		if result != kafkaapi.ConsumeRetryManaged {
 			retries++
 		}
 		if err := waitForRetry(retryCtx, delay); err != nil {
@@ -451,10 +447,10 @@ func (c *consumer) close() error {
 }
 
 // invokeConsumeHandler 调用消费 handler 并捕获 panic，按可重试失败处理
-func invokeConsumeHandler(ctx context.Context, handler ConsumeHandler, msg Message) (result ConsumeResult) {
+func invokeConsumeHandler(ctx context.Context, handler kafkaapi.ConsumeHandler, msg kafkaapi.Message) (result kafkaapi.ConsumeResult) {
 	defer func() {
 		if r := recover(); r != nil {
-			result = Retry()
+			result = kafkaapi.Retry()
 			logger.Error(ctx, "Kafka 消费 handler panic",
 				"panic", r,
 				"topic", msg.Topic,
@@ -550,7 +546,7 @@ func jitterDelay(delay time.Duration) time.Duration {
 }
 
 // logConsumeRetry 记录消费处理需重试的日志，偏移量未提交时将在同一会话内重试同一条消息
-func logConsumeRetry(ctx context.Context, msg Message, result ConsumeResult) {
+func logConsumeRetry(ctx context.Context, msg kafkaapi.Message, result kafkaapi.ConsumeResult) {
 	logger.Warn(ctx,
 		"Kafka 消费处理需重试，偏移量未提交",
 		"status", result.String(),
@@ -561,7 +557,7 @@ func logConsumeRetry(ctx context.Context, msg Message, result ConsumeResult) {
 }
 
 // logConsumeDrop 记录消息丢弃日志。只在偏移量提交成功后调用
-func logConsumeDrop(ctx context.Context, msg Message, result ConsumeResult) {
+func logConsumeDrop(ctx context.Context, msg kafkaapi.Message, result kafkaapi.ConsumeResult) {
 	notifyConsumeLog("drop")
 	logger.Warn(ctx,
 		"Kafka 消息已丢弃，偏移量已提交",
@@ -573,7 +569,7 @@ func logConsumeDrop(ctx context.Context, msg Message, result ConsumeResult) {
 }
 
 // logConsumeDropExceeded 记录 handler 重试超限后自动丢弃的告警日志。只在偏移量提交成功后调用
-func logConsumeDropExceeded(ctx context.Context, msg Message, retries int, maxRetries int) {
+func logConsumeDropExceeded(ctx context.Context, msg kafkaapi.Message, retries int, maxRetries int) {
 	notifyConsumeLog("drop-exceeded")
 	logger.Error(ctx,
 		"Kafka 消息重试次数已超限，已自动丢弃",
@@ -586,7 +582,7 @@ func logConsumeDropExceeded(ctx context.Context, msg Message, retries int, maxRe
 }
 
 // logConsumeCommitFailed 记录偏移量提交失败。此时消息尚未跳过，还会被再次投递
-func logConsumeCommitFailed(ctx context.Context, msg Message, err error) {
+func logConsumeCommitFailed(ctx context.Context, msg kafkaapi.Message, err error) {
 	notifyConsumeLog("commit-failed")
 	logger.Error(ctx,
 		"Kafka 偏移量提交失败，消息未跳过",
@@ -605,16 +601,16 @@ func notifyConsumeLog(kind string) {
 }
 
 // fromKafkaMessage 将 kafka-go 消息转换为业务消息结构
-func fromKafkaMessage(msg kafkago.Message) Message {
-	headers := make([]Header, 0, len(msg.Headers))
+func fromKafkaMessage(msg kafkago.Message) kafkaapi.Message {
+	headers := make([]kafkaapi.Header, 0, len(msg.Headers))
 	for _, header := range msg.Headers {
-		headers = append(headers, Header{
+		headers = append(headers, kafkaapi.Header{
 			Key:   header.Key,
 			Value: header.Value,
 		})
 	}
 
-	return Message{
+	return kafkaapi.Message{
 		Topic:     msg.Topic,
 		Partition: msg.Partition,
 		Offset:    msg.Offset,
@@ -626,7 +622,7 @@ func fromKafkaMessage(msg kafkago.Message) Message {
 }
 
 // buildReaderConfig 根据运行时配置与消费参数构建 Reader 配置
-func buildReaderConfig(runtimeCfg consumerRuntime, cfg ConsumerConfig) (kafkago.ReaderConfig, error) {
+func buildReaderConfig(runtimeCfg consumerRuntime, cfg kafkaapi.ConsumerConfig) (kafkago.ReaderConfig, error) {
 	if err := validateConsumerConfig(cfg); err != nil {
 		return kafkago.ReaderConfig{}, err
 	}
@@ -652,7 +648,7 @@ func buildReaderConfig(runtimeCfg consumerRuntime, cfg ConsumerConfig) (kafkago.
 }
 
 // validateConsumerConfig 校验消费者订阅参数
-func validateConsumerConfig(cfg ConsumerConfig) error {
+func validateConsumerConfig(cfg kafkaapi.ConsumerConfig) error {
 	if len(cfg.Topics) == 0 {
 		return errs.New("kafka 消费主题不能为空")
 	}
@@ -673,7 +669,7 @@ func validateConsumerConfig(cfg ConsumerConfig) error {
 }
 
 // effectiveMaxHandlerRetries 返回生效的 handler 最大重试次数，未设置时默认 -1（无限重试）
-func effectiveMaxHandlerRetries(cfg ConsumerConfig) (int, error) {
+func effectiveMaxHandlerRetries(cfg kafkaapi.ConsumerConfig) (int, error) {
 	retries := -1
 	if cfg.MaxHandlerRetries != nil {
 		retries = *cfg.MaxHandlerRetries

@@ -1,11 +1,10 @@
-package stream
+package streamapi
 
 import (
-	"github.com/hwwadmin/yomi-boot-infra/redisstream"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/capability"
 )
 
 var (
-	Publish   = plugin.Define[redisstream.Sender]("stream.publish")
-	Consumers = plugin.Define[redisstream.Subscriptions]("stream.subscriptions")
+	Publish   = capability.Define[Sender]("stream.publish")
+	Consumers = capability.Define[Subscriptions]("stream.subscriptions")
 )
