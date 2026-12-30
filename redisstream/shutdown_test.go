@@ -12,7 +12,7 @@ import (
 	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/app"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/task"
 )
 
 func TestIdleReadReleasedBeforeRuntimeReturns(t *testing.T) {
@@ -31,18 +31,14 @@ func TestIdleReadReleasedBeforeRuntimeReturns(t *testing.T) {
 			}
 			defer func() { _ = c.Close() }()
 			var calls atomic.Int32
-			w := &streamWorker{Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}, manager: c.Consumer, handler: func(context.Context, streamapi.Entry) streamapi.HandleResult {
+			w := &streamWorker{manager: c.Consumer, handler: func(context.Context, streamapi.Entry) streamapi.HandleResult {
 				calls.Add(1)
 				return streamapi.HandleAck
 			}}
-			b := app.New(app.Options{ShutdownTimeout: 600 * time.Millisecond})
-			if err = b.Use(plugin.Fixed("reader", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return w }})); err != nil {
-				t.Fatal(err)
-			}
-			r, err := b.Build(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			r := app.New(app.Options{ShutdownTimeout: 600 * time.Millisecond}, func(_ context.Context, r *app.Runtime) error {
+				r.Manage("reader", app.Hooks{Entry: true, Start: w.Start})
+				return nil
+			})
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			go func() { _ = r.Run(ctx) }()
@@ -84,7 +80,7 @@ func TestIdleReadReleasedBeforeRuntimeReturns(t *testing.T) {
 }
 
 func TestManagedReadWindows(t *testing.T) {
-	c := consumer{cfg: resolvedGroupConfig{block: 2 * time.Second}, work: &plugin.Work{MaxIntakeBlock: 150 * time.Millisecond}}
+	c := consumer{cfg: resolvedGroupConfig{block: 2 * time.Second}, work: &task.Work{MaxIntakeBlock: 150 * time.Millisecond}}
 	if block, pause := c.readWindow(time.Hour); block != 150*time.Millisecond || pause != 0 {
 		t.Fatal(block, pause)
 	}

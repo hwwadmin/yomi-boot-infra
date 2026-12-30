@@ -19,7 +19,6 @@ import (
 	"github.com/hwwadmin/yomi-boot/appctx"
 	"github.com/hwwadmin/yomi-boot/logger"
 	"github.com/hwwadmin/yomi-boot/web/middleware"
-	"github.com/hwwadmin/yomi-boot/web/middleware/httplog"
 	"github.com/hwwadmin/yomi-boot/web/router"
 )
 
@@ -37,8 +36,8 @@ func (testAuth) Validate(context.Context, string) (*tokenapi.TokenSession, error
 
 type orderAPI struct{}
 
-func (orderAPI) Routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+func (orderAPI) Routes(register func(string, http.HandlerFunc)) {
+	register("GET /orders/{id}", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, r.PathValue("id"))
 	})
 }
@@ -47,7 +46,7 @@ func TestRecordSeesAuthenticatedRouteWithoutMutatingCaller(t *testing.T) {
 	svc := &recordSink{}
 	h, err := router.NewRouter("/api", []router.Registrar{orderAPI{}}, []router.Middleware{
 		recordhttp.Middleware(svc, httprecord.Config{MiddlewareEnabled: true, RecordResponseBody: true}, appctx.NewAppCtx("shop", "test", "1"), nil, tokenapi.SessionIdentity),
-		httplog.Middleware(logger.AccessConfig{}),
+		middleware.AccessLog(logger.AccessConfig{}),
 		middleware.Guard(router.Config{WriteTimeoutSeconds: 10}),
 		tokenhttp.Middleware(testAuth{}, token.Config{MiddlewareEnabled: true}),
 	}, nil)

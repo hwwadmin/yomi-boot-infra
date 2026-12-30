@@ -23,7 +23,8 @@ type MemoryHttpRecordService struct {
 
 	consumerMu     sync.Mutex
 	stats          MemoryStats
-	consumerDone   chan struct{}
+	consumerDone   chan struct{} // 独立运行时等待消费者退出
+	drained        chan struct{} // 托管时等待封口后的最后一条记录完成
 	sealed         bool
 	consumerCancel context.CancelFunc
 }
@@ -120,6 +121,15 @@ func (s *MemoryHttpRecordService) Close() {
 	// 所有尚未被 worker 认领的条目在强停时统一计为丢弃。
 	s.stats.Discarded += s.stats.Pending
 	s.stats.Pending = 0
+	s.notifyDrained()
+}
+
+// 持有 consumerMu 时调用。排空只关心已接收的记录，受管任务的退出由宿主等待。
+func (s *MemoryHttpRecordService) notifyDrained() {
+	if s.drained != nil && s.sealed && s.stats.Pending+s.stats.Processing == 0 {
+		close(s.drained)
+		s.drained = nil
+	}
 }
 
 // Drain 封闭写入并等待消费端完成。与 Handle 使用同一把锁，避免关闭时仍有生产者写入。
@@ -129,9 +139,18 @@ func (s *MemoryHttpRecordService) Drain(ctx context.Context) error {
 		s.sealed = true
 		close(s.queue)
 	}
+	done := s.consumerDone
+	if s.drained != nil {
+		s.notifyDrained()
+		done = s.drained
+	}
 	s.consumerMu.Unlock()
-	if err := s.Wait(ctx); err != nil {
-		return err
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	stats := s.Stats()
 	if stats.Pending+stats.Discarded > 0 {
@@ -140,7 +159,7 @@ func (s *MemoryHttpRecordService) Drain(ctx context.Context) error {
 	return nil
 }
 
-// Wait 只在所有 worker 已经退出后返回成功。
+// Wait 等待 StartMemoryRecordConsumer 启动的独立消费者退出。
 func (s *MemoryHttpRecordService) Wait(ctx context.Context) error {
 	s.consumerMu.Lock()
 	done := s.consumerDone

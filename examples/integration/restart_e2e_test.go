@@ -23,17 +23,16 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot-infra/snowflake"
 	"github.com/hwwadmin/yomi-boot/app"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/task"
 )
 
 type inboxSubscription struct {
-	*plugin.Resource
 	manager kafka.Manager
 	config  kafkaapi.ConsumerConfig
 	handler kafkaapi.ConsumeHandler
 }
 
-func (s *inboxSubscription) Start(ctx context.Context, g plugin.Tasks) error {
+func (s *inboxSubscription) Start(ctx context.Context, g task.Group) error {
 	return s.manager.Subscribe(ctx, g, "orders", s.config, s.handler)
 }
 
@@ -75,16 +74,7 @@ func TestInboxRestartAfterBusinessCommit(t *testing.T) {
 		})
 		var runtime *app.Runtime
 		var deliveries atomic.Int32
-		sub := &inboxSubscription{Resource: &plugin.Resource{}, config: conf}
-		sub.Open = func(ctx context.Context, _ plugin.Scope) error {
-			m, err := kafka.NewConsumerManager(ctx, broker.ConsumerManagerConfig())
-			if err != nil {
-				return err
-			}
-			sub.manager = m
-			sub.Release = m.CloseContext
-			return nil
-		}
+		sub := &inboxSubscription{config: conf}
 		sub.handler = func(ctx context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
 			deliveries.Add(1)
 			outcome := receive(ctx, msg)
@@ -97,14 +87,15 @@ func TestInboxRestartAfterBusinessCommit(t *testing.T) {
 			}
 			return outcome
 		}
-		b := app.New(app.Options{})
-		if err = b.Use(plugin.Fixed("orders", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return sub }})); err != nil {
-			t.Fatal(err)
-		}
-		runtime, err = b.Build(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+		runtime = app.New(app.Options{}, func(ctx context.Context, r *app.Runtime) error {
+			m, err := kafka.NewConsumerManager(ctx, broker.ConsumerManagerConfig())
+			if err != nil {
+				return err
+			}
+			sub.manager = m
+			r.Manage("orders", app.Hooks{Entry: true, Start: sub.Start, Close: m.CloseContext})
+			return nil
+		})
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		err = runtime.Run(ctx)
 		cancel()

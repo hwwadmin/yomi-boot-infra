@@ -12,7 +12,7 @@ import (
 
 	cache "github.com/hwwadmin/yomi-boot-infra/redis/contract"
 	"github.com/hwwadmin/yomi-boot/appctx"
-	"github.com/hwwadmin/yomi-boot/capability"
+
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
@@ -22,9 +22,6 @@ const defaultCommandTimeout = time.Duration(DefaultCommandTimeoutMs) * time.Mill
 // 固定脚本走 EVALSHA。第一次服务端没有缓存时，驱动收到 NOSCRIPT 会再发一次 EVAL。
 // 调用方临时传入的脚本仍由 OpsScript4Eval 用 EVAL 发送。
 var hashSetWithExpireScript = redisv9.NewScript(luaHashSetWithExpire)
-
-// Client 仅供需要底层连接的驱动适配器使用。
-var Client = capability.Define[*redisv9.Client]("redis.client")
 
 // RedisHelper 封装 Redis 常用读写操作
 type RedisHelper struct {

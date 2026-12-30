@@ -10,4 +10,4 @@
 | 记录并消费 HTTP 请求 | [请求记录](record.md) |
 | 核对幂等、持锁和关闭流程 | [运行注意事项](operations.md) |
 
-应用同时使用雪花 ID 时，每个在线实例需要唯一的 `snowflake.worker_id`。HTTP 令牌插件通过 `tokenplugin.Middleware(nil)` 采用配置中的免验证路径。显式传入切片可覆盖该配置。
+应用同时使用雪花 ID 时，每个在线实例需要唯一的 `snowflake.worker_id`。`standard.NewListener` 在 `web.Routing.AnonymousPaths` 为 `nil` 时采用令牌配置中的免验证路径。显式传入切片可覆盖该配置。

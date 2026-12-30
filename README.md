@@ -6,6 +6,7 @@ yomi-boot-infra 是 [yomi-boot](https://github.com/hwwadmin/yomi-boot) 的 Go �
 
 | 组件 | 作用 |
 | --- | --- |
+| [standard](standard) | 通过 Go 构造函数创建 SQL、Redis、锁、限流、雪花 ID、令牌与 HTTP 监听器。 |
 | [database](database) | 管理数据库连接和事务，让多次写入一起成功或一起回滚。 |
 | [redis](redis) | 连接 Redis，读写缓存、计数器等数据。 |
 | [oss](oss) | 上传、下载和管理文件，支持阿里云 OSS、AWS S3 和 RustFS。 |

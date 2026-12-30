@@ -18,7 +18,7 @@
 - Kafka 订阅使用 `eventkafka.Wrap(receiver, handler)`，将 `wire.Retry` 映射到 `kafka.ConsumeRetryManaged`。自行包装消费者时要保留该结果，不提交位点。普通 `kafka.Retry()` 仍受 `MaxHandlerRetries` 限制。消费与事务上下文有效时，业务子请求超时计入收件箱重试次数。上限为 0 时首次业务失败即进入死信，-1 仍为无限重试。停机、失锁或事务本身超时不耗用业务重试次数。
 - `OpsHash4Set` 对非空字段传入零 TTL 会调用 `PERSIST`，取消整个 Hash 的旧过期时间。需要过期的调用请传正 TTL。请确认 Redis 允许执行 `PERSIST`。字段集合为空时仍不修改数据和 TTL。
 - 数据库首次探活使用启动上下文，MySQL 连接按 MySQL 8 的默认能力初始化，跳过不受上下文约束的版本探测。
-- 工作池的 `Close` 和 `Wait` 等待已接收任务退出。任务应响应上下文取消。插件超时未退出时，运行时保留该节点及其资源依赖，独立分支继续清理。
+- 工作池的 `Close` 和 `Wait` 等待已接收任务退出。任务应响应上下文取消。到停止期限仍有任务未退出时，运行时返回 `app.ErrBusy`，保留本次运行尚未释放的所有资源。记录 `Snapshot().Blockers` 后让进程退出。
 
 ## 消息保留与可靠投递
 
@@ -31,16 +31,16 @@
 - HTTP 访问记录使用 Redis Stream 时，新建消费组默认从最早保留的记录开始。若只接收建组后写入的记录，设置 `http_record.backend.stream_start` 为 `"$"`。现有消费组继续沿用原进度，通用 Redis Stream 消费组的默认起点不变。
 - Redis Stream 消费期间遇到 `NOGROUP` 时，框架会尝试从 `0` 重建丢失的组，即使首次建组使用了 `"$"`。进度丢失时可能重放仍保留的历史消息，消费者需保证幂等。计划删除消费组时，先停止订阅该组的所有实例。同一消费者会在本批处理和确认结束后再认领待重试消息。不同实例仍可能重复处理耗时过长的消息。
 - 发件箱和死信重投依赖 `wire.Transport` 的同步确认。Kafka 接入使用 `eventkafka.Transport{Sender: pub}`，`kafka.required_acks` 可用默认值 `-1` 或 `1`。普通 Kafka 发布可设为 `0`，事件调度器拒绝使用无确认传输。独立构造事件组件时，确认能力校验失败返回 `wire.ErrAckRequired`。
-- 托管 Stream 订阅要求外借 Redis 客户端设置 `ContextTimeoutEnabled: true`，直接复用原客户端的命令钩子。暂停时先提交已处理消息，恢复时重新核对余下消息的归属与投递代次。
+- 托管 Stream 订阅要求外借 Redis 客户端设置 `ContextTimeoutEnabled: true`，直接复用原客户端的命令钩子。停机时只确认本批已处理的消息，确认时仍核对归属与投递代次。
 - 仅当相同服务和事件 ID 的有效记录已存在时，发件箱才返回重复发布错误。内部主键冲突和已软删除的记录会返回写入错误，请排查 ID 生成器或核对历史记录后再处理。
 - 自行重投收件箱死信时，将读取的快照传给 `InboxDlqRepo.UpdateRetryIfCurrent`。返回 `false, nil` 表示已无匹配记录，放弃本次回写。
 - Kafka 管理器的 `Close` 和 `CloseContext` 从开始关闭起拒绝新的 `Start`，返回 `kafka.ErrConsumerManagerClosed`。需保留管理器时使用 `StopAll`。每次调用处理器都提供独立的消息键、正文和消息头副本，重试使用原始内容。
-- 事件组件的 `Start` 拒绝已取消的上下文。父上下文结束后可以用有效上下文重新启动，独立模式会等待上一次的轮询退出。显式调用 `Close` 后若需要重新运行，请创建新组件。开启 `event.inbox_scheduler_enabled` 且 `inbox_replay: off` 时须一并开启收件箱清理。`auto` 模式下没有实际任务的调度插件会列入 `Plan.Skipped`。
+- 事件组件的 `Start` 拒绝已取消的上下文。父上下文结束后可以用有效上下文重新启动，独立模式会等待上一次的轮询退出。显式调用 `Close` 后若需要重新运行，请创建新组件。开启 `event.inbox_scheduler_enabled` 且 `inbox_replay: off` 时须一并开启收件箱清理。`auto` 模式下没有实际工作时无需创建调度器。
 
 ## 事务、持锁与服务生命周期
 
 - 幂等守卫的仓储和本地事务执行器必须使用同一个 `*sql.DB` 根句柄。业务仓储也要使用该句柄。同一连接池已有外层事务时，`Execute` 在回放缓存前拒绝调用。已有事务应使用 `ExecuteInTx`。自定义执行器须在回调上下文中绑定仓储根句柄对应的实际事务。绑定不匹配会返回 `idempotency.ErrTransactionMismatch`。
 - 要求发件箱随业务提交时使用 `Publisher.PublishInTx`。缺少绑定、绑定到普通连接或根句柄错配时返回 `event.ErrTransactionMismatch`。`Publish` 在没有任何事务绑定的上下文中仍可独立发布，一旦有事务绑定则执行同样的校验。直接创建 `outbox.NewProcessor` 时，发件箱、死信仓储和执行器也必须共用同一数据库根句柄。
 - 启用看门狗时，持锁上下文按最近一次确认的租期和 `MaxHoldDuration` 中较早的截止时间取消。续期结果过晚时也按失锁处理。业务应响应取消，关键写入仍需使用条件更新或版本校验。
-- 应用通过 `app` 启动。`Check` 全部通过前 HTTP 返回 503，停机时先关闭准入，再依次排空、停止并释放资源。总预算通过 `app.Options.ShutdownTimeout` 设置。插件契约、路由与消息订阅示例见[使用指南](guide.md)。
+- 应用通过 `app` 启动。`Start` 全部成功前 HTTP 返回 503，停机时先关闭准入，再依次排空、停止并释放资源。总预算通过 `app.Options.ShutdownTimeout` 设置。组件构造、路由与消息订阅示例见[使用指南](guide.md)。
 - 日志滚动器重启时按配置时区和非空活跃文件的最后修改时间确定归档日期。异步日志刷新时，入队和等待写入共用调用方给出的总时限。

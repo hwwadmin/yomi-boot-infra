@@ -7,21 +7,16 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/hwwadmin/yomi-boot-infra/snowflake"
-	ids "github.com/hwwadmin/yomi-boot-infra/snowflake/contract"
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/boot"
-	"github.com/hwwadmin/yomi-boot/capability"
-	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
 )
 
-func standard(t *testing.T, port int, extra string) *app.Builder {
+func configFile(t *testing.T, port int, extra string) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "app.yml")
@@ -38,88 +33,63 @@ log:
     max_total_mb: 1
 http:
   port: %d
+snowflake: {worker_id: 1}
 %s`, filepath.ToSlash(filepath.Join(dir, "logs")), port, extra)
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b, err := New(app.Options{ConfigPath: path})
+	return path
+}
+
+func TestServeReturnsWiringError(t *testing.T) {
+	c, err := Load(configFile(t, 8080, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return b
-}
-
-type constantID struct{}
-
-func (constantID) NextID() (int64, error) { return 42, nil }
-
-func TestServeReturnsWiringError(t *testing.T) {
-	b := standard(t, 8080, "snowflake:\n  worker_id: 1\n")
 	stop := errors.New("stop wiring")
-	if err := b.Use(web.Wire(nil, func(context.Context, plugin.Scope) (web.Routing, error) { return web.Routing{}, stop })); err != nil {
-		t.Fatal(err)
-	}
-	if err := boot.Serve(b); !errors.Is(err, stop) {
-		t.Fatalf("err=%v", err)
+	r := app.New(app.Options{}, func(ctx context.Context, r *app.Runtime) error {
+		if _, err := Open(ctx, r, c); err != nil {
+			return err
+		}
+		return stop
+	})
+	if err := boot.Serve(r); !errors.Is(err, stop) || r.Snapshot().Resources["logger"] != app.Released {
+		t.Fatal(err, r.Snapshot())
 	}
 }
 
-func TestStandardReplacementAndBindFailure(t *testing.T) {
+func TestStandardBindFailure(t *testing.T) {
 	ln, err := net.Listen("tcp", ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ln.Close() })
-	b := standard(t, ln.Addr().(*net.TCPAddr).Port, "")
-	fake := plugin.Fixed("snowflake", plugin.Value(ids.Primary, nil, func(context.Context, plugin.Scope) (snowflake.Generator, error) { return constantID{}, nil }, nil))
-	if err := b.Replace("snowflake", fake); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.RemoveSection("snowflake"); err != nil {
-		t.Fatal(err)
-	}
-	var result int64
-	if err := b.Use(web.Wire([]capability.Port{ids.Primary.Port()}, func(_ context.Context, s plugin.Scope) (web.Routing, error) {
-		id, err := plugin.MustGet(s, ids.Primary).NextID()
-		result = id
-		return web.Routing{}, err
-	})); err != nil {
-		t.Fatal(err)
-	}
-	r, err := b.Build(t.Context())
+	defer func() { _ = ln.Close() }()
+	c, err := Load(configFile(t, ln.Addr().(*net.TCPAddr).Port, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := r.Plan()
-	for _, id := range []string{"db", "token", "httprecord", "http.record", "http.token"} {
-		if !slices.ContainsFunc(plan.Skipped, func(s app.Skip) bool { return s.ID == id }) {
-			t.Fatalf("missing disabled plugin %s: %+v", id, plan)
-		}
-	}
+	r := New(c, web.Routing{}, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	err = r.Run(ctx)
-	if err == nil || result != 42 || !strings.Contains(err.Error(), "http.listen") {
-		t.Fatalf("id=%d err=%v", result, err)
+	if err == nil || !strings.Contains(err.Error(), "http.listen") {
+		t.Fatal(err)
+	}
+	resources := r.Snapshot().Resources
+	if len(resources) != 2 || resources["logger"] != app.Released || resources["http.listen"] != app.Released {
+		t.Fatal(resources)
 	}
 }
 
 func TestStandardRequiresDependenciesBeforeConnecting(t *testing.T) {
 	for _, tc := range []struct{ extra, missing string }{
-		{"token:\n  enabled: true\n  token_ttl_minutes: 10\n  store_prefix: boot\n", "redis.service"},
-		{"http_record:\n  enabled: true\n  provider: memory\n", "record.handler"},
-		{"event:\n  publisher_enabled: true\n", "db.primary"},
+		{"token: {enabled: true, token_ttl_minutes: 10, store_prefix: boot}", "redis"},
+		{"event: {publisher_enabled: true}", "db"},
+		{"redis_stream: {consumer_enabled: true}", "redis"},
+		{"ratelimit: {enabled: true, key_prefix: demo}", "redis"},
 	} {
-		b := standard(t, 8080, "snowflake:\n  worker_id: 1\n"+tc.extra)
-		// 路由是 HTTP 预设的必需依赖，显式提供以隔离每个用例的缺失项。
-		if err := b.Use(web.Wire(nil, func(context.Context, plugin.Scope) (web.Routing, error) {
-			return web.Routing{}, nil
-		})); err != nil {
-			t.Fatal(err)
-		}
-		_, err := b.Build(t.Context())
-		if !errors.Is(err, app.ErrMissing) || !strings.Contains(err.Error(), tc.missing) {
-			t.Errorf("%s: %v", tc.missing, err)
+		if _, err := Load(configFile(t, 8080, tc.extra)); err == nil || !strings.Contains(err.Error(), tc.missing) {
+			t.Errorf("%s: %v", tc.extra, err)
 		}
 	}
 }

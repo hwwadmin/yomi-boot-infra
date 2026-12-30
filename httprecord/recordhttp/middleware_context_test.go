@@ -17,7 +17,6 @@ import (
 	"github.com/hwwadmin/yomi-boot/traceid"
 	"github.com/hwwadmin/yomi-boot/web/httptestutil"
 	"github.com/hwwadmin/yomi-boot/web/middleware"
-	"github.com/hwwadmin/yomi-boot/web/middleware/httptrace"
 	"github.com/hwwadmin/yomi-boot/web/router"
 )
 
@@ -41,7 +40,7 @@ func TestMiddlewareHandleContextAlive(t *testing.T) {
 	svc := &ctxCaptureService{}
 	app := appctx.NewAppCtx("svc", "dev", "v1")
 	engine := httptestutil.New()
-	engine.Use(httptrace.Middleware())
+	engine.Use(middleware.Trace())
 	engine.Use(Middleware(svc, httprecord.Config{MiddlewareEnabled: true}, app, nil, nil))
 	engine.Use(middleware.Guard(router.Config{Port: 8080, ReadTimeoutSeconds: 10, WriteTimeoutSeconds: 15}))
 	engine.HandleFunc("GET /x", func(w http.ResponseWriter, req *http.Request) { _, _ = io.WriteString(w, "ok") })

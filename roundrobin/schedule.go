@@ -22,7 +22,7 @@ func Managed(group task.Loops) Schedule {
 		}
 		return group.Loop(c.Name, func(w task.Work) error {
 			return loop(w.Intake, c, func() (bool, error) {
-				if err := w.WaitForIntake(); err != nil {
+				if err := w.Intake.Err(); err != nil {
 					return false, err
 				}
 				return runTick(w, c, fn, f)

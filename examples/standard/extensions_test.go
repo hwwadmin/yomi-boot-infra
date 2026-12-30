@@ -2,7 +2,6 @@ package standard
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -10,18 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hwwadmin/yomi-boot-infra/distlock"
-	lockkeys "github.com/hwwadmin/yomi-boot-infra/distlock/contract"
-	events "github.com/hwwadmin/yomi-boot-infra/eventapi/contract"
-	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
-	cache "github.com/hwwadmin/yomi-boot-infra/redis/contract"
-	stream "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
-	"github.com/hwwadmin/yomi-boot/app"
-	"github.com/hwwadmin/yomi-boot/boot/base"
-	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/logger"
-	"github.com/hwwadmin/yomi-boot/plugin"
-	"github.com/hwwadmin/yomi-boot/web"
 )
 
 type testSink chan string
@@ -36,14 +24,7 @@ func TestStandardCustomLogSink(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	sink := make(testSink, 8)
-	inst := startInstance(t, ctx, "custom", "UTC", func(b *app.Builder) {
-		d := plugin.Fixed("logger", plugin.Value(base.Log, []capability.Port{base.Masking.Port()}, func(_ context.Context, s plugin.Scope) (capability.ContextBinder, error) {
-			return logger.Binding{Sink: sink, Masking: plugin.MustGet(s, base.Masking)}, nil
-		}, nil))
-		if err := b.Replace("logger", d); err != nil {
-			t.Fatal(err)
-		}
-	})
+	inst := startInstance(t, ctx, "custom", "UTC", sink)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.url, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -65,124 +46,32 @@ func TestStandardCustomLogSink(t *testing.T) {
 	}
 }
 
-func extensionPlan(t *testing.T, yaml string, remove ...string) (app.Plan, error) {
-	t.Helper()
-	b := standard(t, 8082, "snowflake: {worker_id: 1}\n"+yaml)
-	for _, id := range remove {
-		if err := b.Remove(id); err != nil {
-			t.Fatal(err)
+func TestOrderedMiddleware(t *testing.T) {
+	layer := func(name string) func(http.Handler) http.Handler {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Add("X-Layer", name)
+				next.ServeHTTP(w, r)
+			})
 		}
 	}
-	if err := b.Use(web.Wire(nil, func(context.Context, plugin.Scope) (web.Routing, error) { return web.Routing{}, nil })); err != nil {
-		t.Fatal(err)
-	}
-	r, err := b.Build(t.Context())
-	if err != nil {
-		return app.Plan{}, err
-	}
-	return r.Plan(), nil
-}
-
-func TestSharedSectionsAndIndependentProviders(t *testing.T) {
-	const redis = "redis: {enabled: true, addr: 'localhost:6379'}\n"
-	const streams = redis + "redis_stream: {consumer_enabled: true}\n"
-	p, err := extensionPlan(t, streams, "http.guard", "http.listen", "redis-lock", "redisstream-publisher")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range []capability.Port{yomiredis.Client.Port(), cache.Service.Port(), stream.Consumers.Port(), base.App.Port(), base.Location.Port()} {
-		if p.Providers[k.Name()] == "" {
-			t.Fatal(k, p.Providers)
-		}
-	}
-	for _, k := range []capability.Port{lockkeys.Factory.Port(), stream.Publish.Port()} {
-		if p.Providers[k.Name()] != "" {
-			t.Fatal(k, p.Providers)
-		}
-	}
-	for _, id := range []string{"http.guard", "http.listen"} {
-		if slices.Contains(p.CloseOrder, id) {
-			t.Fatal(p.CloseOrder)
-		}
-	}
-	if _, err = extensionPlan(t, "", "timezone"); !errors.Is(err, app.ErrMissing) {
-		t.Fatal(err)
-	}
-	if _, err = extensionPlan(t, streams, "redisstream-publisher", "redisstream-consumer"); !errors.Is(err, app.ErrConfig) {
-		t.Fatal(err)
-	}
-	if _, err = extensionPlan(t, redis+"redis_stream: {consumer_enabled: true, block_ms: 15000}\n"); !errors.Is(err, app.ErrConfig) || !strings.Contains(err.Error(), "redisstream-consumer") {
-		t.Fatal(err)
-	}
-}
-
-func TestOutboxWithoutScheduler(t *testing.T) {
-	const cfg = `db: {enabled: true, type: mysql, host: localhost, port: 3306, user: demo, database: demo, max_open_conns: 5, max_idle_conns: 2, conn_max_lifetime_minutes: 10, conn_max_idle_time_minutes: 5}
-event: {publisher_enabled: true}
-`
-	p, err := extensionPlan(t, cfg, "event-scheduler")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Providers[events.Publisher.Port().Name()] != "event-publisher" || p.Providers[events.Receiver.Port().Name()] != "" {
-		t.Fatal(p.Providers)
-	}
-}
-
-type replacementLocks struct{}
-
-func (replacementLocks) GetLock(string, ...distlock.LockOption) distlock.Lock { return nil }
-
-func TestIndependentLocationAndLockReplacement(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	inst := startInstance(t, ctx, "custom-deps", "Asia/Shanghai", func(b *app.Builder) {
-		loc := plugin.Fixed("timezone", plugin.Value(base.Location, nil, func(context.Context, plugin.Scope) (*time.Location, error) { return time.UTC, nil }, nil))
-		if err := b.Replace("timezone", loc); err != nil {
-			t.Fatal(err)
-		}
-		locks := plugin.Fixed("redis-lock", plugin.Value(lockkeys.Factory, nil, func(context.Context, plugin.Scope) (distlock.DistLockFactory, error) { return replacementLocks{}, nil }, nil))
-		if err := b.Replace("redis-lock", locks); err != nil {
-			t.Fatal(err)
-		}
-		check := plugin.Fixed("check-deps", plugin.Spec{Mode: plugin.ModeEnabled, Requires: []capability.Port{base.Location.Port(), base.App.Port(), lockkeys.Factory.Port()}, New: func() plugin.Unit {
-			return &plugin.Resource{Open: func(_ context.Context, s plugin.Scope) error {
-				if plugin.MustGet(s, base.Location) != time.UTC || plugin.MustGet(s, base.App).Name() != "custom-deps" || plugin.MustGet(s, lockkeys.Factory) != (replacementLocks{}) {
-					return errors.New("replacement not injected")
-				}
-				return nil
-			}}
-		}})
-		if err := b.Use(check); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if _, found := inst.r.Plan().Providers[yomiredis.Client.Port().Name()]; found {
-		t.Fatal("custom locks opened a Redis client")
+	inst := startInstance(t, ctx, "lite", "UTC", nil, layer("first"), layer("second"), layer("third"))
+	res, err := http.Get(inst.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != 200 || !slices.Equal(res.Header.Values("X-Layer"), []string{"first", "second", "third"}) {
+		t.Fatal(res.StatusCode, res.Header)
 	}
 }
 
-func TestStreamRoleSelection(t *testing.T) {
-	const redis = "redis: {enabled: true, addr: 'localhost:6379'}\n"
-	for _, tc := range []struct{ flags, enabled, disabled string }{
-		{"publisher_enabled: true, block_ms: -1", "redisstream-publisher", "redisstream-consumer"},
-		{"consumer_enabled: true, publish_worker: {work_num: -1}", "redisstream-consumer", "redisstream-publisher"},
-	} {
-		cfg := redis + "redis_stream: {" + tc.flags + "}\n"
-		p, err := extensionPlan(t, cfg)
-		if err != nil || !slices.Contains(p.CloseOrder, tc.enabled) || slices.Contains(p.CloseOrder, tc.disabled) {
-			t.Fatal(tc, err, p)
-		}
-		if _, err := extensionPlan(t, cfg, tc.enabled); !errors.Is(err, app.ErrConfig) {
-			t.Fatal(tc, err)
-		}
-	}
-}
-
-func TestHTTPDefaultRoles(t *testing.T) {
-	for _, tc := range []struct{ id, key string }{{"http.access", "log.access.enabled"}, {"http.cors", "cors.enabled"}} {
-		if _, err := extensionPlan(t, "", tc.id); !errors.Is(err, app.ErrConfig) || !strings.Contains(err.Error(), tc.key) {
-			t.Fatalf("removing default %s: %v", tc.id, err)
+func TestStreamSettingsAreIndependent(t *testing.T) {
+	for _, flags := range []string{"publisher_enabled: true, block_ms: -1", "consumer_enabled: true, publish_worker: {work_num: -1}"} {
+		if _, err := Load(configFile(t, 8080, "redis: {enabled: true, addr: 'localhost:6379'}\nredis_stream: {"+flags+"}")); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

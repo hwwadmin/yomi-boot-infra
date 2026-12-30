@@ -14,39 +14,37 @@ make test
 
 `make check-modules` 核对模块目录、`go.work`、Makefile 和测试导入。`make check` 额外运行 `vet` 与测试。`make test` 覆盖全部模块，集成测试使用 Docker。`make vet` 检查全部模块。只跑一个组件时也可进入其目录运行 `go test ./...`。根目录不是 Go Module，不能用单个 `go test ./...` 代替全仓测试。
 
-## 按需装配
+## 按需构造组件
 
-[Stream 消费者](../examples/stream-worker/main.go) 只注册 Redis 客户端和 Stream 订阅插件。[跨组件装配示例](../examples/standard/standard.go) 列出所有插件的配合方式，供集成测试和查阅使用。实际应用按需求选择配置段和插件。
+常规 HTTP 服务可以用 [standard.Config](../standard/standard.go) 加载基础设施配置，在应用启动函数中调用 `standard.Open(ctx, r, cfg)`。把返回值中的具体字段传给业务构造函数。通过 [standard.NewListener](../standard/http.go) 组合路由和中间件，最后用 `web.Serve` 托管监听器。`web.Routing.AnonymousPaths` 为 `nil` 时沿用令牌配置，空切片会清空免验证清单。
 
-例如应用已通过 `boot.New` 得到构建器 `b`，需要 Redis 客户端和常用操作，可以这样装配。
+[跨组件示例](../examples/standard/standard.go) 演示了事件、消息、对象存储等可选功能。只运行 [Stream 消费者](../examples/stream-worker/main.go) 时，应用可以直接打开 Redis 和订阅端。
+
+例如，`cfg` 为 `redissetup.BootConfig`，服务只使用缓存和分布式锁时，可以共用一个 Redis 连接池。
 
 ```go
-import (
-    "github.com/hwwadmin/yomi-boot/app"
-    redisplugin "github.com/hwwadmin/yomi-boot-infra/redis/plugin"
-)
-
-func registerRedis(b *app.Builder) error {
-    if err := b.Section(redisplugin.ConfigSection); err != nil {
-        return err
-    }
-    return b.Use(redisplugin.ClientDefinition(), redisplugin.ServiceDefinition())
+client, err := redissetup.Open(ctx, r, cfg.Config)
+if err != nil {
+    return err
 }
+commands := redis.NewRedisHelper(client, redis.WithCommandTimeout(cfg.CommandTimeout()))
+locks, err := redislock.NewFactory(client)
+if err != nil {
+    return err
+}
+worker := newWorker(commands, locks)
+r.Manage("orders", app.Hooks{Entry: true, Start: worker.Start})
 ```
 
-在 YAML 中配置 `redis.enabled: true` 和 `redis.addr`。用 `redis/contract` 中的 `cache.Service` 声明依赖。需要分布式锁时，额外注册 `distlock/plugin` 的 `lockplugin.Definition()`。连接释放由 Redis 客户端负责。
-
-只有 `ClientDefinition` 通过 `.ActivatedBy("redis.enabled")` 承接该开关。缓存服务和分布式锁也读取 Redis 配置，但不能替代连接池。给已有定义追加日志绑定时使用 `def = def.WithOptional(base.Log.Port())`。
-
-自定义插件直接构造 `plugin.Spec` 时，为普通插件设置 `Mode: plugin.ModeEnabled`。限流关闭时使用 `ModeFallback`，Kafka 事件适配器使用 `ModeOnDemand`。条件入口、确认能力约束和单次阻塞时长在 `Spec.Advanced` 中声明。事件调度器按[传输策略](../event/plugin/transport.go)统一决定何时跳过、何时要求确认，保留 Inbox 和 Outbox 各自的开关。
+[redissetup.Open](../redis/setup/open.go) 已托管连接池。任务只接收实际使用的对象，运行时会等任务退出后再按登记逆序关闭连接。若消费端存在不可立即取消的阻塞读取，在启动时用 `r.ValidateIntakeBlock` 校验时长。
 
 `internal/publishqueue` 是消息组件共用的队列模块。`examples` 独立承载跨组件装配、用法示例和依赖边界测试。建表脚本与对应功能同模块发布，见[使用指南](guide.md)。
 
 ## 依赖边界
 
-仅声明能力时，使用 `redis/contract`、`kafka/contract`、`redisstream/contract`、`token/contract` 和 `oss/contract`。这些包不引入底层服务驱动。只有需要直接操作 Redis 客户端时才使用 `redis.Client` 资源键。限流算法和滑动窗口脚本归 `ratelimit` 管理。
+仅声明能力时，使用 `redis/contract`、`kafka/contract`、`redisstream/contract`、`token/contract` 和 `oss/contract`。这些包不引入底层服务驱动。需要底层客户端时直接传递 `redissetup.Open` 返回的 `*redis.Client`。限流算法和滑动窗口脚本归 `ratelimit` 管理。
 
-[eventkafka](../eventkafka) 负责消息转换，Kafka 的插件装配在 [eventkafka/plugin](../eventkafka/plugin)。锁接口位于 `distlock`，Redis 实现位于 `distlock/redislock`。Token 的 Redis 存储和 HTTP 中间件分别在 `token/redisstore` 和 `token/tokenhttp`。跨组件验证集中在 [examples/integration](../examples/integration)，见[依赖测试](../examples/deps_test.go)。
+[eventkafka](../eventkafka) 负责消息转换，事件发送端显式构造 `eventkafka.Transport{Sender: sender}`。锁接口位于 `distlock`，Redis 实现位于 `distlock/redislock`。Token 的 Redis 存储和 HTTP 中间件分别在 `token/redisstore` 和 `token/tokenhttp`。跨组件验证集中在 [examples/integration](../examples/integration)，见[依赖测试](../examples/deps_test.go)。
 
 ## 模块发布
 

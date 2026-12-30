@@ -295,3 +295,14 @@ func TestMemoryRecordAccounting(t *testing.T) {
 		}
 	}
 }
+
+func TestDrainWithoutConsumerReportsPendingRecords(t *testing.T) {
+	svc := NewMemoryHttpRecordService(1)
+	defer svc.Close()
+	svc.Handle(t.Context(), &accesslog.Record{})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := svc.Drain(ctx); err == nil || err.Error() != "httprecord: pending=1 discarded=0" {
+		t.Fatal(err)
+	}
+}

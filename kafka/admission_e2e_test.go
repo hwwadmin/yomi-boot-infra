@@ -2,7 +2,6 @@ package kafka_test
 
 import (
 	"context"
-	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,63 +11,40 @@ import (
 	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot-infra/kafka/kafkatest"
 	"github.com/hwwadmin/yomi-boot/app"
-	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
-// 核对真实消费组位点，暂停时普通重试不能耗尽额度，恢复后继续处理原消息。
-func TestManagedKafkaPauseBeforeRetry(t *testing.T) {
-	const topic = "pause-before-retry"
+// 重试前停机，重启相同消费组时仍须收到原消息。
+func TestManagedKafkaStopBeforeRetry(t *testing.T) {
+	const topic = "stop-before-retry"
 	broker := kafkatest.NewMockBroker(t, kafkatest.SeedTopics(1, topic))
 	publishRaw(t, broker, topic, "order")
-	cfg := broker.ConsumerConfig([]string{topic}, "pause-recovery")
+	cfg := broker.ConsumerConfig([]string{topic}, "stop-retry")
 	retries := 1
 	cfg.MaxHandlerRetries = &retries
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	var offline atomic.Bool
-	dep := &plugin.MonitoredResource{Resource: plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}, Probe: func(context.Context) error {
-		if offline.Load() {
-			return errors.New("offline")
-		}
-		return nil
-	}}
 	var calls atomic.Int32
-	var r *app.Runtime
-	paused := make(chan struct{})
-	consumer := &managedConsumer{connection: broker.ConsumerManagerConfig(), config: cfg, handler: func(_ context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
-		if msg.Offset != 0 {
-			t.Errorf("unexpected offset %d", msg.Offset)
-		}
-		if calls.Add(1) == 1 {
-			offline.Store(true)
-			for r.Snapshot().Admitting && ctx.Err() == nil {
-				time.Sleep(time.Millisecond)
+	run := func(result kafkaapi.ConsumeResult) {
+		t.Helper()
+		var r *app.Runtime
+		consumer := &managedConsumer{connection: broker.ConsumerManagerConfig(), config: cfg, handler: func(_ context.Context, msg kafkaapi.Message) kafkaapi.ConsumeResult {
+			if msg.Offset != 0 {
+				t.Errorf("unexpected offset %d", msg.Offset)
 			}
-			close(paused)
-			return kafkaapi.ConsumeRetry
+			calls.Add(1)
+			r.RequestStop(nil)
+			return result
+		}}
+		r = app.New(app.Options{}, func(ctx context.Context, r *app.Runtime) error {
+			if err := consumer.open(ctx); err != nil {
+				return err
+			}
+			r.Manage("consumer", app.Hooks{Entry: true, Start: consumer.Start, Close: consumer.Close})
+			return nil
+		})
+		if err := r.Run(ctx); err != nil {
+			t.Fatal(err)
 		}
-		if !r.Snapshot().Admitting {
-			t.Error("retried during pause")
-			return kafkaapi.ConsumeRetry
-		}
-		r.RequestStop(nil)
-		return kafkaapi.ConsumeOK
-	}}
-	b := app.New(app.Options{HealthPolicies: map[string]app.HealthPolicy{"dep": app.Critical}, HealthInterval: 10 * time.Millisecond, PauseOnCriticalFailure: true})
-	if err := b.Use(plugin.Fixed("dep", plugin.Spec{Mode: plugin.ModeEnabled, New: func() plugin.Unit { return dep }}), plugin.Fixed("consumer", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return consumer }})); err != nil {
-		t.Fatal(err)
-	}
-	var err error
-	r, err = b.Build(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = r.Run(ctx) }()
-	defer func() { r.RequestStop(nil); _ = r.Wait(t.Context()) }()
-	select {
-	case <-paused:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err(), r.Snapshot())
 	}
 	probe := &kg.Client{Addr: kg.TCP(broker.Addr()), Timeout: 3 * time.Second}
 	offset := func() int64 {
@@ -79,16 +55,12 @@ func TestManagedKafkaPauseBeforeRetry(t *testing.T) {
 		}
 		return res.Topics[topic][0].CommittedOffset
 	}
-	// 超过首次重试的最大抖动间隔。
-	time.Sleep(800 * time.Millisecond)
+	run(kafkaapi.ConsumeRetry)
 	if got := offset(); got > 0 || calls.Load() != 1 {
-		t.Fatalf("paused offset=%d calls=%d", got, calls.Load())
+		t.Fatalf("stopped offset=%d calls=%d", got, calls.Load())
 	}
-	offline.Store(false)
-	if err = r.Wait(ctx); err != nil {
-		t.Fatal(err)
-	}
+	run(kafkaapi.ConsumeOK)
 	if got := offset(); got != 1 || calls.Load() != 2 {
-		t.Fatalf("resumed offset=%d calls=%d", got, calls.Load())
+		t.Fatalf("restarted offset=%d calls=%d", got, calls.Load())
 	}
 }

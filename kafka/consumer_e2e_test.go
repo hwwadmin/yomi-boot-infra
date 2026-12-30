@@ -15,7 +15,7 @@ import (
 	kafkaapi "github.com/hwwadmin/yomi-boot-infra/kafka/contract"
 	"github.com/hwwadmin/yomi-boot-infra/kafka/kafkatest"
 	"github.com/hwwadmin/yomi-boot/app"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/task"
 )
 
 // consumeCollector 收集消费到的消息并通过 channel 通知
@@ -305,7 +305,7 @@ type managedConsumer struct {
 	connection kafka.ConsumerManagerConfig
 }
 
-func (c *managedConsumer) Init(ctx context.Context, _ plugin.Scope) error {
+func (c *managedConsumer) open(ctx context.Context) error {
 	m, err := kafka.NewConsumerManager(ctx, c.connection)
 	if err == nil {
 		c.manager = m
@@ -313,7 +313,7 @@ func (c *managedConsumer) Init(ctx context.Context, _ plugin.Scope) error {
 	return err
 }
 
-func (c *managedConsumer) Start(ctx context.Context, tasks plugin.Tasks) error {
+func (c *managedConsumer) Start(ctx context.Context, tasks task.Group) error {
 	return c.manager.Subscribe(ctx, tasks, "orders", c.config, c.handler)
 }
 
@@ -334,7 +334,7 @@ func TestManagedConsumerRestart(t *testing.T) {
 	for _, outcome := range []kafkaapi.ConsumeResult{kafkaapi.ConsumeRetry, kafkaapi.ConsumeOK} {
 		var r *app.Runtime
 		calls := 0
-		b := app.New(app.Options{})
+
 		consumer := &managedConsumer{connection: broker.ConsumerManagerConfig(), config: cfg, handler: func(ctx context.Context, m kafkaapi.Message) kafkaapi.ConsumeResult {
 			calls++
 			r.RequestStop(nil)
@@ -343,16 +343,15 @@ func TestManagedConsumerRestart(t *testing.T) {
 			}
 			return outcome
 		}}
-		if err := b.Use(plugin.Fixed("kafka", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return consumer }})); err != nil {
-			t.Fatal(err)
-		}
-		runtime, err := b.Build(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		r = runtime
+		r = app.New(app.Options{}, func(ctx context.Context, r *app.Runtime) error {
+			if err := consumer.open(ctx); err != nil {
+				return err
+			}
+			r.Manage("kafka", app.Hooks{Entry: true, Start: consumer.Start, Close: consumer.Close})
+			return nil
+		})
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		err = r.Run(ctx)
+		err := r.Run(ctx)
 		cancel()
 		if err != nil || calls != 1 {
 			t.Fatalf("%s calls=%d err=%v", outcome, calls, err)

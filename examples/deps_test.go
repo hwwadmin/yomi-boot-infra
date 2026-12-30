@@ -19,20 +19,21 @@ func TestMinimalDependencies(t *testing.T) {
 	}{
 		{"contracts", []string{
 			infra + "eventapi/contract", infra + "redis/contract", infra + "token/contract", infra + "oss/contract",
-			infra + "kafka/contract", infra + "redisstream/contract", infra + "httprecord/contract", infra + "distlock/contract",
-			infra + "database/contract", infra + "ratelimit/contract",
+			infra + "kafka/contract", infra + "redisstream/contract", infra + "httprecord/accesslog", infra + "distlock",
+			infra + "database/contract", infra + "ratelimit",
 		}, append(db, runtimeWeb, kafka, redis, "github.com/aws/", "github.com/aliyun/", "github.com/go-redsync/", "github.com/panjf2000/", "github.com/go-viper/", "gopkg.in/yaml")},
 
+		{"standard", []string{infra + "standard"}, []string{kafka, infra + "event", infra + "oss", infra + "redisstream", infra + "idempotency", "gorm.io/", "github.com/gin-gonic/"}},
 		{"ordinary-events", []string{infra + "event/normal"}, append(db, kafka, redis, infra+"database", infra+"distlock")},
-		{"redis", []string{infra + "redis/plugin", infra + "redis/contract"}, []string{infra + "distlock", "github.com/go-redsync/"}},
-		{"event-runtime", []string{infra + "event/plugin", infra + "event"}, []string{runtimeWeb, kafka, infra + "kafka", redis, "github.com/go-redsync/"}},
+		{"redis", []string{infra + "redis/setup", infra + "redis/contract"}, []string{infra + "distlock", "github.com/go-redsync/"}},
+		{"event-runtime", []string{infra + "event/setup", infra + "event"}, []string{runtimeWeb, kafka, infra + "kafka", redis, "github.com/go-redsync/"}},
 		{"events", []string{infra + "eventapi/contract"}, append(db, runtimeWeb, kafka, redis)},
-		{"record-runtime", []string{infra + "httprecord/plugin", infra + "httprecord", infra + "httprecord/contract"}, append(db, runtimeWeb, kafka, redis)},
-		{"message-adapters", []string{infra + "eventkafka", infra + "recordkafka/plugin", infra + "recordstream/plugin"}, append(db, runtimeWeb, kafka, redis, "github.com/panjf2000/")},
+		{"record-runtime", []string{infra + "httprecord/setup", infra + "httprecord", infra + "httprecord/accesslog"}, append(db, runtimeWeb, kafka, redis)},
+		{"message-adapters", []string{infra + "eventkafka", infra + "recordkafka/setup", infra + "recordstream/setup"}, append(db, runtimeWeb, kafka, redis, "github.com/panjf2000/")},
 		{"record-http", []string{infra + "httprecord/recordhttp"}, append(db, kafka, redis, infra+"token")},
-		{"ratelimit", []string{infra + "ratelimit/plugin", infra + "ratelimit/contract"}, append(db, runtimeWeb, kafka)},
+		{"ratelimit", []string{infra + "ratelimit/setup", infra + "ratelimit"}, append(db, runtimeWeb, kafka)},
 		{"stream-worker", []string{"./stream-worker"}, append(db, runtimeWeb, kafka, infra+"oss")},
-		{"infrastructure", []string{infra + "database/plugin", infra + "kafka/plugin", infra + "redisstream/plugin", infra + "idempotency/plugin"}, []string{runtimeWeb}},
+		{"infrastructure", []string{infra + "database/setup", infra + "kafka/setup", infra + "redisstream/setup", infra + "idempotency/setup"}, []string{runtimeWeb}},
 		{"all", []string{"-test", "./..."}, []string{"github.com/gin-gonic/gin", "gorm.io/", "go.uber.org/zap"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

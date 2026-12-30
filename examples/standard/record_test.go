@@ -2,97 +2,76 @@ package standard
 
 import (
 	"context"
-	"errors"
-	"slices"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
-	records "github.com/hwwadmin/yomi-boot-infra/httprecord/contract"
+	preset "github.com/hwwadmin/yomi-boot-infra/standard"
 	"github.com/hwwadmin/yomi-boot/app"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/task"
 	"github.com/hwwadmin/yomi-boot/web"
+	"github.com/hwwadmin/yomi-boot/web/router"
 )
 
-func TestRecordCollectionRole(t *testing.T) {
+func TestRecordCollection(t *testing.T) {
 	for _, tc := range []struct {
-		name, flags, change string
-		wantError           bool
-		wantRecords         int32
+		name, flags string
+		invalid     bool
+		want        int32
 	}{
-		{"default", "", "", false, 1},
-		{"null", ", middleware_enabled: null", "", false, 1},
-		{"empty string", ", middleware_enabled: ''", "", true, 0},
-		{"empty env", ", middleware_enabled: '${YOMI_TEST_COLLECT:true}'", "", true, 0},
-		{"numeric", ", middleware_enabled: 2", "", true, 0},
-		{"null removed", ", middleware_enabled: null", "remove", true, 0},
-		{"null empty", ", middleware_enabled: null", "empty", true, 0},
-		{"enabled", ", middleware_enabled: true", "", false, 1},
-		{"disabled", ", middleware_enabled: false", "", false, 0},
-		{"removed", "", "remove", true, 0},
-		{"empty", "", "empty", true, 0},
-		{"readded", ", middleware_enabled: true", "readd", true, 0},
-		{"service only", ", middleware_enabled: false", "remove", false, 0},
+		{"default", "", false, 1},
+		{"null", ", middleware_enabled: null", false, 1},
+		{"empty", ", middleware_enabled: ''", true, 0},
+		{"empty env", ", middleware_enabled: '${YOMI_TEST_COLLECT:true}'", true, 0},
+		{"numeric", ", middleware_enabled: 2", true, 0},
+		{"enabled", ", middleware_enabled: true", false, 1},
+		{"disabled", ", middleware_enabled: false", false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("YOMI_TEST_COLLECT", "")
-			b := standard(t, 8082, "snowflake: {worker_id: 1}\nhttp_record: {enabled: true, provider: memory"+tc.flags+"}\n")
-			if err := b.Remove("http.listen"); err != nil {
-				t.Fatal(err)
-			}
-			blank := plugin.Fixed("http.record", plugin.Spec{Mode: plugin.ModeEnabled, New: func() plugin.Unit {
-				return &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}
-			}})
-			switch tc.change {
-			case "remove", "readd":
-				if err := b.Remove("http.record"); err != nil {
+			c, err := Load(configFile(t, 8082, "http_record: {enabled: true, provider: memory"+tc.flags+"}"))
+			if tc.invalid {
+				if err == nil || !strings.Contains(err.Error(), "http_record.middleware_enabled") {
 					t.Fatal(err)
-				}
-				if tc.change == "readd" {
-					if err := b.Use(blank.ActivatedBy("http_record.middleware_enabled")); err != nil {
-						t.Fatal(err)
-					}
-				}
-			case "empty":
-				if err := b.Replace("http.record", blank.ActivatedBy("http_record.middleware_enabled")); err != nil {
-					t.Fatal(err)
-				}
-			}
-			var received atomic.Int32
-			h := plugin.Fixed("sink", plugin.Value(records.Handler, nil, func(context.Context, plugin.Scope) (accesslog.Handler, error) {
-				return func(_ context.Context, record *accesslog.Record) accesslog.Result {
-					if record.Path == "/probe" {
-						received.Add(1)
-					}
-					return accesslog.HandleOK()
-				}, nil
-			}, nil))
-			if err := b.Use(h); err != nil {
-				t.Fatal(err)
-			}
-			r, response, err := buildHTTPProbe(t, b)
-			if tc.wantError {
-				if !errors.Is(err, app.ErrConfig) || !strings.Contains(err.Error(), "http_record.middleware_enabled") {
-					t.Fatalf("wanted invalid collection configuration, got %v", err)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			p := r.Plan()
-			if p.Providers[records.Service.Port().Name()] == "" || slices.Contains(p.Contributors[web.Layers.Port().Name()], "http.record") != (tc.wantRecords == 1) {
-				t.Fatal(p)
-			}
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			if err = r.Run(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if response.Code != 200 || received.Load() != tc.wantRecords {
-				t.Fatalf("HTTP=%d handled=%d", response.Code, received.Load())
+			var received atomic.Int32
+			response := httptest.NewRecorder()
+			r := app.New(app.Options{}, func(ctx context.Context, r *app.Runtime) error {
+				s, err := Open(ctx, r, c)
+				if err != nil {
+					return err
+				}
+				service, err := s.records(r, c.Record, func(_ context.Context, record *accesslog.Record) accesslog.Result {
+					if record.Path == "/probe" {
+						received.Add(1)
+					}
+					return accesslog.HandleOK()
+				})
+				if err != nil {
+					return err
+				}
+				l, err := preset.NewListener(c.Config, s.Services, web.Routing{Registrars: []router.Registrar{instanceAPI{name: "ok"}}}, service)
+				if err != nil {
+					return err
+				}
+				r.Manage("probe", app.Hooks{Entry: true, Bind: s.Log.BindContext, Start: func(_ context.Context, g task.Group) error {
+					return g.Loop("probe", func(w task.Work) error {
+						l.Server.Handler.ServeHTTP(response, httptest.NewRequestWithContext(w.Active, "GET", "/probe", nil))
+						r.RequestStop(nil)
+						return nil
+					})
+				}})
+				return nil
+			})
+			if err := r.Run(t.Context()); err != nil || received.Load() != tc.want || response.Code != 200 {
+				t.Fatal(err, received.Load(), response.Code)
 			}
 		})
 	}
@@ -104,8 +83,8 @@ func TestCaptureLimitsOnlyApplyWhileCollecting(t *testing.T) {
 		if enabled {
 			flags = "true"
 		}
-		_, err := extensionPlan(t, "http_record: {enabled: true, middleware_enabled: "+flags+", max_request_body_size: -1}\n")
-		if enabled && (!errors.Is(err, app.ErrConfig) || !strings.Contains(err.Error(), "max_request_body_size")) || !enabled && !errors.Is(err, app.ErrMissing) {
+		_, err := Load(configFile(t, 8080, "http_record: {enabled: true, middleware_enabled: "+flags+", max_request_body_size: -1}"))
+		if enabled != (err != nil) {
 			t.Fatalf("enabled=%t err=%v", enabled, err)
 		}
 	}

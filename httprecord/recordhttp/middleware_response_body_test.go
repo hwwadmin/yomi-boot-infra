@@ -12,7 +12,7 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/recordwire"
 	"github.com/hwwadmin/yomi-boot/logger"
 	"github.com/hwwadmin/yomi-boot/web/httputil"
-	"github.com/hwwadmin/yomi-boot/web/middleware/httplog"
+	"github.com/hwwadmin/yomi-boot/web/middleware"
 )
 
 type shortResponse struct{ *httptest.ResponseRecorder }
@@ -30,7 +30,7 @@ func TestShortWriteDoesNotRecordBusinessSuccess(t *testing.T) {
 	for _, asString := range []bool{false, true} {
 		svc := &recorderService{}
 		g := newTestEngine(t, httprecord.Config{MiddlewareEnabled: true, RecordResponseBody: true}, svc, newTestMaskService(t))
-		g.Use(httplog.Middleware(logger.AccessConfig{RecordBody: true}))
+		g.Use(middleware.AccessLog(logger.AccessConfig{RecordBody: true}))
 		g.HandleFunc("GET /", func(w http.ResponseWriter, req *http.Request) {
 			const body = `{"code":"OK","msg":"success"}`
 			var n int

@@ -10,18 +10,17 @@ import (
 	"github.com/hwwadmin/yomi-boot-infra/distlock/redislock"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/app"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/task"
 )
 
 type probeSchedule struct {
-	*plugin.Resource
 	locks  distlock.DistLockFactory
 	name   string
 	calls  atomic.Int32
 	drains atomic.Int32
 }
 
-func (p *probeSchedule) Start(_ context.Context, g plugin.Tasks) error {
+func (p *probeSchedule) Start(_ context.Context, g task.Group) error {
 	return Managed(g)(Simple(p.name, time.Hour), func(context.Context) error { p.calls.Add(1); return nil }, p.locks)
 }
 func (p *probeSchedule) Drain(ctx context.Context) error { p.drains.Add(1); return nil }
@@ -65,15 +64,11 @@ func TestContendedLockDoesNotHoldAdmission(t *testing.T) {
 	}
 	defer func() { _ = held.Unlock(t.Context()) }()
 	miss := make(chan struct{})
-	u := &probeSchedule{Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}, locks: observedFactory{factory, miss}, name: name}
-	b := app.New(app.Options{ShutdownTimeout: 2 * time.Second})
-	if err = b.Use(plugin.Fixed("sweeper", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return u }})); err != nil {
-		t.Fatal(err)
-	}
-	r, err := b.Build(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	u := &probeSchedule{locks: observedFactory{factory, miss}, name: name}
+	r := app.New(app.Options{ShutdownTimeout: 2 * time.Second}, func(_ context.Context, r *app.Runtime) error {
+		r.Manage("sweeper", app.Hooks{Entry: true, Start: u.Start, Drain: u.Drain})
+		return nil
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
 	go func() { _ = r.Run(ctx) }()
@@ -100,7 +95,7 @@ func TestLockAcquiredAfterGateClosedIsReleased(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Simple("reject-on-stop", time.Second)
-	w := plugin.Work{Intake: t.Context(), Active: t.Context(), Admit: func() (func(), bool) { return nil, false }}
+	w := task.Work{Intake: t.Context(), Active: t.Context(), Admit: func() (func(), bool) { return nil, false }}
 	ran, err := tick(w, cfg, func(context.Context) error { t.Error("handler after shutdown"); return nil }, factory, nil)
 	if ran || err != context.Canceled {
 		t.Fatal(ran, err)

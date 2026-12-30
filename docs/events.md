@@ -18,16 +18,16 @@
 
 先执行[事件建表脚本](config.md#需要建哪些表)。操作同一个发件箱或收件箱的进程要连接同一数据库，并使用相同的 `event.service_name`。留空时使用 `app.name`。
 
-| 进程要做的事 | 设为 `true` 的开关 | 使用的插件 |
+| 进程要做的事 | 设为 `true` 的开关 | 启动时调用 |
 | --- | --- | --- |
-| 随订单写入待发事件 | `event.publisher_enabled` | `event-publisher` |
-| 读取并发送待发事件 | `event.outbox_dispatch_enabled` | `event-scheduler` |
-| 消费、去重并执行业务 | `event.receiver_enabled` | `event-receiver` |
-| 重发或清理收件箱记录 | `event.inbox_scheduler_enabled` | `event-scheduler` |
+| 随订单写入待发事件 | `event.publisher_enabled` | `event.NewOutboxPublisher` |
+| 读取并发送待发事件 | `event.outbox_dispatch_enabled` | `event.NewScheduler` |
+| 消费、去重并执行业务 | `event.receiver_enabled` | `event.NewInboxReceiver` |
+| 重发或清理收件箱记录 | `event.inbox_scheduler_enabled` | `event.NewScheduler` |
 
 这四个开关默认都关闭。下面是订单 API 和投递进程各自的配置片段，分别放进各自的 YAML。两个进程也可以合并，在同一个 `event` 段打开两个开关。
 
-**订单 API** 只写数据库。发布插件只依赖数据库和 ID 生成器。调用 `PublishInTx` 时，业务方仍须传入绑定同一数据库的事务上下文。
+**订单 API** 只写数据库。发布端只依赖数据库和 ID 生成器。调用 `PublishInTx` 时，业务方仍须传入绑定同一数据库的事务上下文。
 
 ```yaml
 event:
@@ -50,7 +50,7 @@ Kafka 的 `required_acks` 可以用默认值 `-1` 或 `1`。设为 `0` 只能普
 
 ## 收到消息后怎样处理失败？
 
-可靠接收插件需要数据库、事务执行器、ID 生成器、Redis 和分布式锁。Kafka 订阅用 `eventkafka.Wrap(receiver, handler)` 包装处理函数。只有 `wire.Ack` 和 `wire.Drop` 允许提交消费进度。重试同一次投递时保留原位点，重新发送会产生新位点。
+可靠接收端需要数据库、事务执行器、ID 生成器、Redis 和分布式锁。Kafka 订阅用 `eventkafka.Wrap(receiver, handler)` 包装处理函数。只有 `wire.Ack` 和 `wire.Drop` 允许提交消费进度。重试同一次投递时保留原位点，重新发送会产生新位点。
 
 多次失败后暂存的消息叫死信。开启收件箱调度后，用 `event.inbox_replay` 选择处理方式。
 
@@ -60,6 +60,8 @@ Kafka 的 `required_acks` 可以用默认值 `-1` 或 `1`。设为 `0` 只能普
 | `required` | 必须开启收件箱调度并提供支持确认的发送通道 |
 | `off` | 关闭收件箱重发。保留收件箱调度时，还要打开 `inbox_cleanup_enabled` |
 
+[启动示例](../examples/standard/standard.go) 用 `cfg := c.SchedulerConfig(s.Kafka != nil)` 确定实际工作。没有可用发送端时，`auto` 只关闭重放。`cfg.AnyEnabled()` 为假就直接返回，无需为调度器打开数据库或锁。需要发送时，把实际传输对象赋给 `event.Deps.Transport`，再调用 `event.NewScheduler` 和 `eventsetup.Schedule`。发件箱投递和 `required` 重放都要求发送确认。
+
 只清理收件箱时，开启 `inbox_scheduler_enabled` 和 `inbox_cleanup_enabled`，设置 `inbox_replay: "off"`。显式指定 `service_name` 后，只需提供数据库和锁工厂。独立重投死信时还需要支持确认的发送通道。
 
 普通消息可以直接使用 [normal.NewReceiver](../event/normal/receiver.go) 和 `wire.Delivery`，不启用收件箱。处理函数失败时会记录错误并确认消息，适用于允许丢失或重复的业务。
@@ -68,7 +70,7 @@ Kafka 的 `required_acks` 可以用默认值 `-1` 或 `1`。设为 `0` 只能普
 
 ## 用其他消息服务投递
 
-调度器通过 [wire.Transport](../eventapi/wire/transport.go) 发送事件。自定义实现要提供 `events.Confirmed`，并让 `WaitsForAck()` 返回真。`wire.SendConfirmed` 会在发送前检查，缺少确认能力时返回 `wire.ErrAckRequired`。
+调度器通过 [wire.Transport](../eventapi/wire/transport.go) 发送事件。自定义实现要让 `WaitsForAck()` 返回真。`wire.SendConfirmed` 会在发送前检查，缺少确认能力时返回 `wire.ErrAckRequired`。
 
-- 选择 Kafka 插件和事件适配器时，注册 `kafkaplugin.PublisherDefinition()` 和 [eventkafka/plugin](../eventkafka/plugin/plugin.go) 的 `eventkafkaplugin.Definition()`。[默认适配器](../eventkafka/transport.go)将事件编码成 JSON，用 `EventID` 作分区键。
-- 要保留普通 Kafka 消息、单独更换事件通道时，移除 `eventkafkaplugin.Name`，再用 `plugin.Value(events.Confirmed, ...)` 注册新实现。见[传输替换测试](../examples/standard/event_transport_test.go)和[重发示例](../examples/standard/replay_test.go)。
+- 使用 Kafka 时，传入 `eventkafka.Transport{Sender: sender}`。[默认适配器](../eventkafka/transport.go)将事件编码成 JSON，用 `EventID` 作分区键。
+- 使用其他通道时，把自己的 `wire.Transport` 赋给 `event.Deps.Transport`。普通 Kafka 发送端可独立使用。见[传输测试](../examples/standard/event_transport_test.go)和[重发示例](../examples/standard/replay_test.go)。

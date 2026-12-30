@@ -13,16 +13,15 @@ import (
 	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/app"
-	"github.com/hwwadmin/yomi-boot/plugin"
+	"github.com/hwwadmin/yomi-boot/task"
 )
 
 type streamWorker struct {
-	*plugin.Resource
 	manager streamapi.Subscriptions
 	handler streamapi.Handler
 }
 
-func (w *streamWorker) Start(ctx context.Context, tasks plugin.Tasks) error {
+func (w *streamWorker) Start(ctx context.Context, tasks task.Group) error {
 	return w.manager.Subscribe(ctx, tasks, "consume", streamapi.GroupConfig{Stream: "orders", Group: "g", Consumer: "worker", Start: "0"}, w.handler)
 }
 
@@ -60,8 +59,7 @@ func TestManagedStopMidBatch(t *testing.T) {
 	var calls int
 	var runtime *app.Runtime
 	worker := &streamWorker{
-		Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }},
-		manager:  components.Consumer,
+		manager: components.Consumer,
 		handler: func(ctx context.Context, entry streamapi.Entry) streamapi.HandleResult {
 			calls++
 			runtime.RequestStop(nil)
@@ -71,14 +69,10 @@ func TestManagedStopMidBatch(t *testing.T) {
 			return streamapi.HandleAck
 		},
 	}
-	b := app.New(app.Options{})
-	if err = b.Use(plugin.Fixed("worker", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return worker }})); err != nil {
-		t.Fatal(err)
-	}
-	runtime, err = b.Build(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	runtime = app.New(app.Options{}, func(_ context.Context, r *app.Runtime) error {
+		r.Manage("worker", app.Hooks{Entry: true, Start: worker.Start})
+		return nil
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if err = runtime.Run(ctx); err != nil {
@@ -109,24 +103,20 @@ func TestDuplicateSubscriptionFailsBeforeDelivery(t *testing.T) {
 	var calls atomic.Int32
 	for _, names := range [][]string{{"alpha", "beta"}, {"retry"}} {
 		var runtime *app.Runtime
-		b := app.New(app.Options{})
-		for _, name := range names {
-			w := &streamWorker{Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}, manager: c.Consumer, handler: func(_ context.Context, e streamapi.Entry) streamapi.HandleResult {
-				if e.ID != id {
-					t.Errorf("got %s", e.ID)
-				}
-				calls.Add(1)
-				runtime.RequestStop(nil)
-				return streamapi.HandleAck
-			}}
-			if err = b.Use(plugin.Fixed(name, plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return w }})); err != nil {
-				t.Fatal(err)
+		runtime = app.New(app.Options{}, func(_ context.Context, r *app.Runtime) error {
+			for _, name := range names {
+				w := &streamWorker{manager: c.Consumer, handler: func(_ context.Context, e streamapi.Entry) streamapi.HandleResult {
+					if e.ID != id {
+						t.Errorf("got %s", e.ID)
+					}
+					calls.Add(1)
+					runtime.RequestStop(nil)
+					return streamapi.HandleAck
+				}}
+				r.Manage(name, app.Hooks{Entry: true, Start: w.Start})
 			}
-		}
-		runtime, err = b.Build(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+			return nil
+		})
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 		err = runtime.Run(ctx)
 		cancel()

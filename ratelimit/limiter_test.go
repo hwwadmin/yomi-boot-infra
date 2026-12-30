@@ -149,9 +149,8 @@ func TestAllow_CanceledCtx(t *testing.T) {
 func TestAllow_DeadlineExceeded(t *testing.T) {
 	stub := &stubRedis{allowed: true}
 	lim := New(stub, testCfg())
-	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
-	time.Sleep(time.Millisecond)
 	err := lim.Allow(ctx, "login:ip:1_2_3_4", testRule(RedisErrorPolicyFailOpen))
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("截止时间已到应返回 context.DeadlineExceeded，实际 %v", err)

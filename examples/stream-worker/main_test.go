@@ -11,6 +11,7 @@ import (
 
 	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
+	"github.com/hwwadmin/yomi-boot/app"
 )
 
 func TestStreamWorkerAcknowledgesBeforeClose(t *testing.T) {
@@ -25,7 +26,7 @@ func TestStreamWorkerAcknowledgesBeforeClose(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	var processed []string
-	r, err := build(ctx, "config.yml", func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
+	r, err := build("config.yml", func(_ context.Context, entry streamapi.Entry) streamapi.HandleResult {
 		processed = append(processed, entry.ID)
 		cancel()
 		return streamapi.HandleAck
@@ -33,11 +34,12 @@ func TestStreamWorkerAcknowledgesBeforeClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(r.Plan().CloseOrder, []string{"orders", "redisstream-consumer", "redis"}) {
-		t.Fatal(r.Plan())
-	}
 	if err = r.Run(ctx); err != nil {
 		t.Fatal(err)
+	}
+	s := r.Snapshot()
+	if s.Resources["redisstream-consumer"] != app.Released || s.Resources["redis"] != app.Released || s.Tasks["orders"] != 0 {
+		t.Fatal(s)
 	}
 	pending, err := client.XPending(t.Context(), "demo:orders", "order-workers").Result()
 	if err != nil || pending.Count != 0 || !slices.Equal(processed, []string{id}) {

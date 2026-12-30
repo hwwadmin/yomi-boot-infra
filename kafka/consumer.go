@@ -346,7 +346,7 @@ func (c *consumer) run(ctx context.Context, handler kafkaapi.ConsumeHandler) err
 
 func (c *consumer) processFetched(ctx context.Context, handler kafkaapi.ConsumeHandler, msg kafkago.Message) error {
 	if c.work != nil {
-		done, ok := c.work.AwaitAdmission()
+		done, ok := c.work.Admit()
 		if !ok {
 			return context.Canceled
 		}
@@ -394,12 +394,6 @@ func (c *consumer) processMessageWithRetry(
 		if err := retryCtx.Err(); err != nil {
 			return err
 		}
-		// 暂停期间保留当前消息，不消耗重试额度或按上限提交。成功确认不受影响。
-		if c.work != nil {
-			if err := c.work.WaitForIntake(); err != nil {
-				return err
-			}
-		}
 		if result != kafkaapi.ConsumeRetryManaged && c.maxHandlerRetries >= 0 && retries >= c.maxHandlerRetries {
 			if err := c.commitMessageWithRetry(ctx, kafkaMsg); err != nil {
 				logConsumeCommitFailed(ctx, msg, err)
@@ -421,12 +415,6 @@ func (c *consumer) processMessageWithRetry(
 		}
 		if err := retryCtx.Err(); err != nil {
 			return err
-		}
-		// 退避期间也可能发生降级，重试调用前再次检查。
-		if c.work != nil {
-			if err := c.work.WaitForIntake(); err != nil {
-				return err
-			}
 		}
 		delay = nextRetryDelay(delay)
 	}
@@ -466,10 +454,8 @@ func invokeConsumeHandler(ctx context.Context, handler kafkaapi.ConsumeHandler, 
 func (c *consumer) fetchMessageWithRetry(ctx context.Context) (kafkago.Message, error) {
 	var msg kafkago.Message
 	err := retryWithBackoff(ctx, "拉取 Kafka 消息失败，准备重试", func() error {
-		if c.work != nil {
-			if err := c.work.WaitForIntake(); err != nil {
-				return err
-			}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		fetched, err := c.reader.FetchMessage(ctx)
 		if err != nil {

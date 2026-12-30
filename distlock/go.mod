@@ -6,7 +6,6 @@ require (
 	github.com/go-redsync/redsync/v4 v4.16.0
 	github.com/hashicorp/go-multierror v1.1.1
 	github.com/hwwadmin/yomi-boot v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/redis v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/redistest v0.0.0
 	github.com/redis/go-redis/v9 v9.20.0
 )
@@ -31,7 +30,6 @@ require (
 	github.com/go-logr/logr v1.4.3 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.2.6 // indirect
-	github.com/go-viper/mapstructure/v2 v2.4.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
 	github.com/klauspost/compress v1.18.6 // indirect

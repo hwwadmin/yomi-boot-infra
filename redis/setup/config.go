@@ -1,0 +1,32 @@
+package redissetup
+
+import (
+	yomiredis "github.com/hwwadmin/yomi-boot-infra/redis"
+	"github.com/hwwadmin/yomi-boot/config"
+	"github.com/hwwadmin/yomi-boot/errs"
+)
+
+// SectionKey YAML 根 key
+const SectionKey = "redis"
+
+// BootConfig 表示 redis 配置段的 YAML 绑定
+type BootConfig struct {
+	Enabled          *bool `mapstructure:"enabled"` // Enabled 是否启用 Redis，未配置默认 false
+	yomiredis.Config `mapstructure:",squash"`
+}
+
+// EnabledOrDefault 返回是否启用 Redis，未配置默认 false
+func (c BootConfig) EnabledOrDefault() bool {
+	return config.BoolOrDefault(c.Enabled)
+}
+
+// Validate 校验 redis 配置段语义（仅 enabled=true 时校验）
+func (c BootConfig) Validate() error {
+	if !c.EnabledOrDefault() {
+		return nil
+	}
+	if err := c.Config.Validate(); err != nil {
+		return errs.Wrap(err, "%s", SectionKey)
+	}
+	return nil
+}

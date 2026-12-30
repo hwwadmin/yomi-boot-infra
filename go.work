@@ -25,6 +25,7 @@ use (
 	./redistest
 	./roundrobin
 	./snowflake
+	./standard
 	./token
 	./types
 	./worker
@@ -52,6 +53,7 @@ replace (
 	github.com/hwwadmin/yomi-boot-infra/redistest v0.0.0 => ./redistest
 	github.com/hwwadmin/yomi-boot-infra/roundrobin v0.0.0 => ./roundrobin
 	github.com/hwwadmin/yomi-boot-infra/snowflake v0.0.0 => ./snowflake
+	github.com/hwwadmin/yomi-boot-infra/standard v0.0.0 => ./standard
 	github.com/hwwadmin/yomi-boot-infra/token v0.0.0 => ./token
 	github.com/hwwadmin/yomi-boot-infra/types v0.0.0 => ./types
 	github.com/hwwadmin/yomi-boot-infra/worker v0.0.0 => ./worker

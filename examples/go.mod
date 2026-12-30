@@ -14,13 +14,13 @@ require (
 	github.com/hwwadmin/yomi-boot-infra/kafka v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/oss v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/pprof v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/ratelimit v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/recordkafka v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/recordstream v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/redis v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/redisstream v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/redistest v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/snowflake v0.0.0
+	github.com/hwwadmin/yomi-boot-infra/standard v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/token v0.0.0
 	github.com/redis/go-redis/v9 v9.20.0
 	github.com/segmentio/kafka-go v0.4.47
@@ -75,6 +75,7 @@ require (
 	github.com/hashicorp/go-multierror v1.1.1 // indirect
 	github.com/hwwadmin/yomi-boot-infra/crypto v0.0.0 // indirect
 	github.com/hwwadmin/yomi-boot-infra/internal/publishqueue v0.0.0 // indirect
+	github.com/hwwadmin/yomi-boot-infra/ratelimit v0.0.0 // indirect
 	github.com/hwwadmin/yomi-boot-infra/roundrobin v0.0.0 // indirect
 	github.com/hwwadmin/yomi-boot-infra/types v0.0.0 // indirect
 	github.com/hwwadmin/yomi-boot-infra/worker v0.0.0 // indirect

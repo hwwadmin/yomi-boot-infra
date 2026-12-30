@@ -25,7 +25,7 @@
 //   - 至少一次：崩溃、锁过期或故障恢复后可能重跑，Handler 必须幂等
 //   - 锁丢失且 Handler 不响应 ctx 时可能出现短暂重叠执行
 //   - Handler error / panic 仅记日志，不拖死进程
-//   - 生命周期仅认 ctx；挂 plugin / Cleanup 由调用方拼装
+//   - 生命周期由 ctx 控制，调用方负责清理
 //   - Start / MustStart 返回的 done 在调度停止且在途 Handler 结束后关闭
 //
 // @author zwei

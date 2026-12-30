@@ -14,7 +14,6 @@ import (
 	streamapi "github.com/hwwadmin/yomi-boot-infra/redisstream/contract"
 	"github.com/hwwadmin/yomi-boot-infra/redistest"
 	"github.com/hwwadmin/yomi-boot/app"
-	"github.com/hwwadmin/yomi-boot/plugin"
 )
 
 type delayedStreamRead struct {
@@ -75,21 +74,16 @@ func TestManagedReadDeadline(t *testing.T) {
 	defer closeResource(manager)
 	var calls atomic.Int32
 	w := &streamWorker{
-		Resource: &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }},
-		manager:  manager,
+		manager: manager,
 		handler: func(context.Context, streamapi.Entry) streamapi.HandleResult {
 			calls.Add(1)
 			return streamapi.HandleAck
 		},
 	}
-	b := app.New(app.Options{ShutdownTimeout: 600 * time.Millisecond})
-	if err = b.Use(plugin.Fixed("reader", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return w }})); err != nil {
-		t.Fatal(err)
-	}
-	r, err := b.Build(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := app.New(app.Options{ShutdownTimeout: 600 * time.Millisecond}, func(_ context.Context, r *app.Runtime) error {
+		r.Manage("reader", app.Hooks{Entry: true, Start: w.Start})
+		return nil
+	})
 	go func() { _ = r.Run(ctx) }()
 	select {
 	case e := <-p.called:

@@ -5,18 +5,19 @@ package httprecord
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/hwwadmin/yomi-boot-infra/httprecord/accesslog"
 	"github.com/hwwadmin/yomi-boot/errs"
 	"github.com/hwwadmin/yomi-boot/logger"
+	"github.com/hwwadmin/yomi-boot/task"
 	"github.com/hwwadmin/yomi-boot/traceid"
 )
 
 // MemoryRecordConsumerConfig 表示 HTTP 访问记录内存消费者参数
 type MemoryRecordConsumerConfig struct {
-	Ready   <-chan struct{} // 非空时等到应用就绪才允许消费
-	Workers int             // Workers 是消费协程数
+	Workers int // Workers 是消费协程数
 }
 
 // StartMemoryRecordConsumer 启动 HTTP 访问记录内存队列消费者
@@ -30,12 +31,6 @@ func StartMemoryRecordConsumer(
 	if svc == nil {
 		return errs.New("HTTP 访问记录内存服务未初始化")
 	}
-	if handler == nil {
-		return errs.New("HTTP 访问记录消费处理函数不能为空")
-	}
-	if cfg.Workers <= 0 {
-		return errs.New("HTTP 访问记录内存消费协程数必须大于 0")
-	}
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
@@ -45,11 +40,8 @@ func StartMemoryRecordConsumer(
 	if err := parentCtx.Err(); err != nil {
 		return err
 	}
-	if svc.sealed || svc.ctx == nil || svc.ctx.Err() != nil {
-		return errs.New("HTTP 访问记录内存服务未启动或已关闭")
-	}
-	if svc.consumerCancel != nil {
-		return errs.New("HTTP 访问记录内存消费者已启动")
+	if err := svc.checkConsumer(cfg.Workers, handler); err != nil {
+		return err
 	}
 
 	runCtx, cancel := context.WithCancel(parentCtx)
@@ -58,21 +50,8 @@ func StartMemoryRecordConsumer(
 	svc.consumerDone = done
 
 	var wg sync.WaitGroup
-	for i := 0; i < cfg.Workers; i++ {
-		wg.Add(1)
-		go func(workerIndex int) {
-			defer wg.Done()
-			if cfg.Ready != nil {
-				select {
-				case <-cfg.Ready:
-				case <-runCtx.Done():
-					return
-				case <-svc.ctx.Done():
-					return
-				}
-			}
-			runMemoryRecordWorker(runCtx, svc, workerIndex, handler)
-		}(i)
+	for i := range cfg.Workers {
+		wg.Go(func() { svc.run(runCtx, i, handler) })
 	}
 
 	go func() {
@@ -88,11 +67,46 @@ func StartMemoryRecordConsumer(
 	return nil
 }
 
-// runMemoryRecordWorker 从内存队列拉取记录并委托业务 handler
-// Drain 关闭写端后读完队列。强制取消则尽快退出。
-func runMemoryRecordWorker(
+// Subscribe 由应用托管所有消费循环。排空只等待已接收的记录，任务退出由宿主统一等待。
+func (svc *MemoryHttpRecordService) Subscribe(g task.Gate, workers int, handler accesslog.Handler) error {
+	svc.consumerMu.Lock()
+	defer svc.consumerMu.Unlock()
+	if err := svc.checkConsumer(workers, handler); err != nil {
+		return err
+	}
+	svc.drained = make(chan struct{})
+	for i := range workers {
+		if err := g.Serve(fmt.Sprintf("record-%d", i), func(w task.Work) error {
+			// 放行后立刻停收时仍须处理已入队的记录。启动回滚由 Active 唤醒。
+			if err := task.WaitReady(w.Active, g.Ready()); err != nil {
+				return err
+			}
+			svc.run(w.Active, i, handler)
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// 持有 consumerMu 时调用。同一队列只能由独立消费者或托管任务中的一方消费。
+func (svc *MemoryHttpRecordService) checkConsumer(workers int, handler accesslog.Handler) error {
+	switch {
+	case handler == nil:
+		return errs.New("HTTP 访问记录消费处理函数不能为空")
+	case workers <= 0:
+		return errs.New("HTTP 访问记录内存消费协程数必须大于 0")
+	case svc.sealed || svc.ctx == nil || svc.ctx.Err() != nil:
+		return errs.New("HTTP 访问记录内存服务未启动或已关闭")
+	case svc.consumerCancel != nil || svc.drained != nil:
+		return errs.New("HTTP 访问记录内存消费者已启动")
+	}
+	return nil
+}
+
+func (svc *MemoryHttpRecordService) run(
 	ctx context.Context,
-	svc *MemoryHttpRecordService,
 	workerIndex int,
 	handler accesslog.Handler,
 ) {
@@ -135,6 +149,7 @@ func runMemoryRecordWorker(
 			} else {
 				svc.stats.Failed++
 			}
+			svc.notifyDrained()
 			svc.consumerMu.Unlock()
 		}
 	}

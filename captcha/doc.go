@@ -1,6 +1,6 @@
 // Package captcha 提供图形验证码的生成与一次性校验能力（渲染基于 github.com/mojocn/base64Captcha）。
 //
-// 本包与业务解耦：不读 YAML、不进插件链、不做限流；Config 由调用方显式构造，
+// 调用方显式构造 Config，负责配置加载和限流，
 // Store 由调用方注入（本包提供 Redis 实现，也可自行实现 Store 接入其他存储）。
 //
 // # 基本用法

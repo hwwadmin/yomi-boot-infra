@@ -374,11 +374,6 @@ func (c *consumer) run(ctx context.Context, handler streamapi.Handler) error {
 			}
 			nextClaim = time.Now().Add(interval)
 		}
-		if c.work != nil {
-			if err := c.work.WaitForIntake(); err != nil {
-				return err
-			}
-		}
 		block, pause := c.readWindow(time.Until(nextClaim))
 		readCtx, cancel := c.intakeContext(ctx)
 		streams, err := c.client.XReadGroup(readCtx, &redisv9.XReadGroupArgs{
@@ -459,9 +454,6 @@ func (c *consumer) claimPending(ctx context.Context, handler streamapi.Handler) 
 		if ctx.Err() != nil {
 			return
 		}
-		if c.work != nil && c.work.WaitForIntake() != nil {
-			return
-		}
 		claimCtx, cancel := c.intakeContext(ctx)
 		messages, next, err := c.client.XAutoClaim(claimCtx, &redisv9.XAutoClaimArgs{
 			Stream:   c.cfg.streamKey,
@@ -498,52 +490,19 @@ func (c *consumer) claimPending(ctx context.Context, handler streamapi.Handler) 
 	}
 }
 
-func (c *consumer) pauseCount() uint64 {
-	if c.work == nil || c.work.PauseCount == nil {
-		return 0
-	}
-	return c.work.PauseCount()
-}
-
-// 正常批次只查询一次投递代次。暂停时先确认已处理的前缀，恢复后重新验证剩余消息。
+// 一批消息只查一次投递代次，最终确认时仍校验消费者归属和代次。
 func (c *consumer) processMessages(intake context.Context, handler streamapi.Handler, messages []redisv9.XMessage) error {
 	active := intake
 	if c.work != nil {
 		active = c.work.Active
 	}
-	var original []int64
-	for len(messages) > 0 {
-		pauses := c.pauseCount()
-		lookup, cancel := c.intakeContext(intake)
-		attempts, err := c.deliveryAttempts(lookup, messages)
-		cancel()
-		if err != nil {
-			logger.Warn(active, "读取 Redis Stream 投递次数失败，保留在 PEL", "stream", c.cfg.logicalStream, "error", err)
-			return active.Err()
-		}
-		if original == nil {
-			original = attempts
-		} else {
-			for i, attempt := range attempts {
-				if attempt != original[i] {
-					attempts[i] = 0
-				}
-			}
-		}
-		n, err := c.consumeSegment(intake, active, handler, messages, attempts, pauses)
-		if err != nil || n == len(messages) || c.work == nil || c.work.AwaitResume == nil || intake.Err() != nil {
-			return err
-		}
-		if err := c.work.WaitForIntake(); err != nil {
-			return err
-		}
-		messages, original = messages[n:], original[n:]
+	lookup, cancel := c.intakeContext(intake)
+	attempts, err := c.deliveryAttempts(lookup, messages)
+	cancel()
+	if err != nil {
+		logger.Warn(active, "读取 Redis Stream 投递次数失败，保留在 PEL", "stream", c.cfg.logicalStream, "error", err)
+		return active.Err()
 	}
-	return nil
-}
-
-// consumeSegment 返回已检查的前缀长度。确认结束后才释放准入计数，等待恢复时不占用在途数。
-func (c *consumer) consumeSegment(intake, ctx context.Context, handler streamapi.Handler, messages []redisv9.XMessage, attempts []int64, pauses uint64) (int, error) {
 	ackIDs := make([]delivery, 0, len(messages))
 	for i, msg := range messages {
 		if attempts[i] == 0 {
@@ -555,37 +514,33 @@ func (c *consumer) consumeSegment(intake, ctx context.Context, handler streamapi
 			Values: stringifyValues(msg.Values),
 		}
 		// 已收到 Stop 时不能启动新的业务调用。
-		if intake.Err() != nil || ctx.Err() != nil {
-			return i, c.flushAcks(ctx, ackIDs)
+		if intake.Err() != nil || active.Err() != nil {
+			return c.flushAcks(active, ackIDs)
 		}
 		if c.work != nil {
 			done, ok := c.work.Admit()
 			if !ok {
-				return i, c.flushAcks(ctx, ackIDs)
+				return c.flushAcks(active, ackIDs)
 			}
 			// 批次最终确认或死信写入后才释放计数。
 			defer done()
-			// 前一条处理器运行期间可能已完整经历一次暂停与恢复。
-			if c.pauseCount() != pauses {
-				return i, c.flushAcks(ctx, ackIDs)
-			}
 		}
 		if attempts[i] > 1 {
-			if m := meter.From(ctx); m != nil {
+			if m := meter.From(active); m != nil {
 				m.Add("redis_stream_retries_total", 1)
 			}
 		}
-		result := invokeHandler(ctx, handler, entry)
+		result := invokeHandler(active, handler, entry)
 		if result == streamapi.HandleDead {
 			// Handler 可以原地修改 Values。仅在转死信时从原始消息重建字段。
 			entry.Values = stringifyValues(msg.Values)
 		}
 
-		if c.finalizeHandleResult(ctx, entry, result, attempts[i]) {
+		if c.finalizeHandleResult(active, entry, result, attempts[i]) {
 			ackIDs = append(ackIDs, delivery{id: entry.ID, attempt: attempts[i]})
 		}
 	}
-	return len(messages), c.flushAcks(ctx, ackIDs)
+	return c.flushAcks(active, ackIDs)
 }
 
 func (c *consumer) flushAcks(ctx context.Context, ackIDs []delivery) error {
