@@ -4,13 +4,13 @@ go 1.26.0
 
 require (
 	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
-	github.com/hwwadmin/yomi-boot-infra/database v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/distlock v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/httprecord v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/ratelimit v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/redis v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/snowflake v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/token v0.0.0
+	github.com/hwwadmin/yomi-boot-infra/database v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/distlock v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/httprecord v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/ratelimit v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/redis v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/snowflake v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/token v1.0.0-rc.1
 	github.com/redis/go-redis/v9 v9.20.0
 )
 
@@ -24,8 +24,8 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
 	github.com/hashicorp/go-multierror v1.1.1 // indirect
-	github.com/hwwadmin/yomi-boot-infra/crypto v0.0.0 // indirect
-	github.com/hwwadmin/yomi-boot-infra/types v0.0.0 // indirect
+	github.com/hwwadmin/yomi-boot-infra/crypto v1.0.0-rc.1 // indirect
+	github.com/hwwadmin/yomi-boot-infra/types v1.0.0-rc.1 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.13.0 // indirect

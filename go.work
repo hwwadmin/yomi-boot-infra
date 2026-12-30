@@ -29,30 +29,3 @@ use (
 	./types
 	./worker
 )
-
-replace (
-	github.com/hwwadmin/yomi-boot-infra/crypto v0.0.0 => ./crypto
-	github.com/hwwadmin/yomi-boot-infra/database v0.0.0 => ./database
-	github.com/hwwadmin/yomi-boot-infra/distlock v0.0.0 => ./distlock
-	github.com/hwwadmin/yomi-boot-infra/event v0.0.0 => ./event
-	github.com/hwwadmin/yomi-boot-infra/eventapi v0.0.0 => ./eventapi
-	github.com/hwwadmin/yomi-boot-infra/eventkafka v0.0.0 => ./eventkafka
-	github.com/hwwadmin/yomi-boot-infra/httprecord v0.0.0 => ./httprecord
-	github.com/hwwadmin/yomi-boot-infra/idempotency v0.0.0 => ./idempotency
-	github.com/hwwadmin/yomi-boot-infra/internal/publishqueue v0.0.0 => ./internal/publishqueue
-	github.com/hwwadmin/yomi-boot-infra/kafka v0.0.0 => ./kafka
-	github.com/hwwadmin/yomi-boot-infra/oss v0.0.0 => ./oss
-	github.com/hwwadmin/yomi-boot-infra/pprof v0.0.0 => ./pprof
-	github.com/hwwadmin/yomi-boot-infra/ratelimit v0.0.0 => ./ratelimit
-	github.com/hwwadmin/yomi-boot-infra/recordkafka v0.0.0 => ./recordkafka
-	github.com/hwwadmin/yomi-boot-infra/recordstream v0.0.0 => ./recordstream
-	github.com/hwwadmin/yomi-boot-infra/redis v0.0.0 => ./redis
-	github.com/hwwadmin/yomi-boot-infra/redisstream v0.0.0 => ./redisstream
-	github.com/hwwadmin/yomi-boot-infra/redistest v0.0.0 => ./redistest
-	github.com/hwwadmin/yomi-boot-infra/roundrobin v0.0.0 => ./roundrobin
-	github.com/hwwadmin/yomi-boot-infra/snowflake v0.0.0 => ./snowflake
-	github.com/hwwadmin/yomi-boot-infra/standard v0.0.0 => ./standard
-	github.com/hwwadmin/yomi-boot-infra/token v0.0.0 => ./token
-	github.com/hwwadmin/yomi-boot-infra/types v0.0.0 => ./types
-	github.com/hwwadmin/yomi-boot-infra/worker v0.0.0 => ./worker
-)

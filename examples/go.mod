@@ -4,24 +4,24 @@ go 1.26.0
 
 require (
 	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
-	github.com/hwwadmin/yomi-boot-infra/database v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/distlock v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/event v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/eventapi v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/eventkafka v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/httprecord v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/idempotency v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/kafka v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/oss v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/pprof v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/recordkafka v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/recordstream v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/redis v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/redisstream v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/redistest v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/snowflake v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/standard v0.0.0
-	github.com/hwwadmin/yomi-boot-infra/token v0.0.0
+	github.com/hwwadmin/yomi-boot-infra/database v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/distlock v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/event v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/eventapi v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/eventkafka v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/httprecord v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/idempotency v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/kafka v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/oss v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/pprof v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/recordkafka v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/recordstream v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/redis v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/redisstream v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/redistest v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/snowflake v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/standard v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/token v1.0.0-rc.1
 	github.com/redis/go-redis/v9 v9.20.0
 	github.com/segmentio/kafka-go v0.4.47
 )
@@ -73,12 +73,12 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
 	github.com/hashicorp/go-multierror v1.1.1 // indirect
-	github.com/hwwadmin/yomi-boot-infra/crypto v0.0.0 // indirect
-	github.com/hwwadmin/yomi-boot-infra/internal/publishqueue v0.0.0 // indirect
-	github.com/hwwadmin/yomi-boot-infra/ratelimit v0.0.0 // indirect
-	github.com/hwwadmin/yomi-boot-infra/roundrobin v0.0.0 // indirect
-	github.com/hwwadmin/yomi-boot-infra/types v0.0.0 // indirect
-	github.com/hwwadmin/yomi-boot-infra/worker v0.0.0 // indirect
+	github.com/hwwadmin/yomi-boot-infra/crypto v1.0.0-rc.1 // indirect
+	github.com/hwwadmin/yomi-boot-infra/internal/publishqueue v1.0.0-rc.1 // indirect
+	github.com/hwwadmin/yomi-boot-infra/ratelimit v1.0.0-rc.1 // indirect
+	github.com/hwwadmin/yomi-boot-infra/roundrobin v1.0.0-rc.1 // indirect
+	github.com/hwwadmin/yomi-boot-infra/types v1.0.0-rc.1 // indirect
+	github.com/hwwadmin/yomi-boot-infra/worker v1.0.0-rc.1 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.13.0 // indirect
