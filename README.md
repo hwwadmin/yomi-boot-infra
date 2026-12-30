@@ -1,64 +1,40 @@
 # yomi-boot-infra
 
-[yomi-boot](https://github.com/hwwadmin/yomi-boot) 的可选扩展。每个扩展由独立的 Go Module 维护，业务应用只引入用到的模块。仓库根目录用 `go.work` 组织本地开发。
+yomi-boot-infra 是 [yomi-boot](https://github.com/hwwadmin/yomi-boot) 的 Go 组件库，提供数据库连接、登录验证、消息收发、定时任务等常用功能。每个组件都是独立的 Go 模块，项目用到哪个就引入哪个。
 
-## 本地开发
+## 组件列表
 
-将两个仓库放在同一父目录下，目录名分别为 `yomi-boot` 和 `yomi-boot-infra`。使用 Go 1.26 或更高版本。在本仓库根目录运行下列命令。
-
-```sh
-go test ./examples/standard
-go test ./redis/... ./distlock/...
-make test
-```
-
-`make check-modules` 核对模块目录、`go.work`、Makefile 和测试导入。`make check` 额外运行 `vet` 与测试。`make test` 覆盖全部模块，集成测试使用 Docker。`make vet` 检查全部模块。只跑一个组件时也可进入其目录运行 `go test ./...`。根目录不是 Go Module，不能用单个 `go test ./...` 代替全仓测试。
-
-## 按需装配
-
-[Stream 消费者](examples/stream-worker/main.go) 只注册 Redis 客户端和 Stream 订阅插件。[跨组件装配示例](examples/standard/standard.go) 列出所有插件的配合方式，供集成测试和查阅使用。实际应用按需求选择配置段和插件。
-
-例如应用已通过 `boot.New` 得到构建器 `b`，需要 Redis 客户端和常用操作，可以这样装配。
-
-```go
-import (
-    "github.com/hwwadmin/yomi-boot/app"
-    redisplugin "github.com/hwwadmin/yomi-boot-infra/redis/plugin"
-)
-
-func registerRedis(b *app.Builder) error {
-    if err := b.Section(redisplugin.ConfigSection); err != nil {
-        return err
-    }
-    return b.Use(redisplugin.ClientDefinition(), redisplugin.ServiceDefinition())
-}
-```
-
-在 YAML 中配置 `redis.enabled: true` 和 `redis.addr`。用 `redis/contract` 中的 `cache.Service` 声明依赖。需要分布式锁时，额外注册 `distlock/plugin` 的 `lockplugin.Definition()`。连接释放由 Redis 客户端负责。
-
-| 用途 | 模块 |
+| 组件 | 作用 |
 | --- | --- |
-| 连接池、事务、SQL 测试工具 | [database](database) |
-| 缓存、测试实例、锁和限流 | [redis](redis)、[redistest](redistest)、[distlock](distlock)、[ratelimit](ratelimit) |
-| 发布和消费 | [kafka](kafka)、[redisstream](redisstream) |
-| 事件契约、收发件箱、Kafka 适配 | [eventapi](eventapi)、[event](event)、[eventkafka](eventkafka) |
-| HTTP 请求记录及其消息后端 | [httprecord](httprecord)、[recordkafka](recordkafka)、[recordstream](recordstream) |
-| 任务、调度和性能诊断 | [worker](worker)、[roundrobin](roundrobin)、[cronjob](cronjob)、[pprof](pprof) |
-| 令牌、验证码、幂等和 ID | [token](token)、[captcha](captcha)、[idempotency](idempotency)、[snowflake](snowflake) |
-| 对象存储、编解码与数据类型 | [oss](oss)、[crypto](crypto)、[types](types) |
+| [database](database) | 管理数据库连接和事务，让多次写入一起成功或一起回滚。 |
+| [redis](redis) | 连接 Redis，读写缓存、计数器等数据。 |
+| [oss](oss) | 上传、下载和管理文件，支持阿里云 OSS、AWS S3 和 RustFS。 |
+| [token](token) | 签发、校验和撤销登录令牌，管理用户的登录状态。 |
+| [captcha](captcha) | 生成图形验证码，并校验用户输入。 |
+| [ratelimit](ratelimit) | 限制一段时间内的请求次数，例如限制验证码的发送频率。 |
+| [idempotency](idempotency) | 识别重复请求，避免用户连续点击时重复创建订单。 |
+| [distlock](distlock) | 让多个服务实例协商谁先执行，避免同时操作同一份资源。 |
+| [snowflake](snowflake) | 为订单、用户等生成唯一的数字 ID。 |
+| [kafka](kafka) | 通过 Kafka 发送和接收消息。 |
+| [redisstream](redisstream) | 通过 Redis Stream 收发消息，让多个消费者分工处理。 |
+| [eventapi](eventapi) | 统一业务事件的消息格式和收发接口。 |
+| [event](event) | 把待发事件与业务数据一起保存，发送失败时重试，接收时去重。 |
+| [eventkafka](eventkafka) | 用 Kafka 传递业务事件，并根据处理结果确认消息。 |
+| [worker](worker) | 让后台任务排队执行，控制同时运行的任务数量。 |
+| [cronjob](cronjob) | 在指定时间执行任务，例如每天凌晨生成报表。 |
+| [roundrobin](roundrobin) | 协调多个服务实例按间隔轮询，例如每隔几秒检查待处理任务。 |
+| [httprecord](httprecord) | 记录 HTTP 请求的路径、响应状态和耗时。 |
+| [recordkafka](recordkafka) | 通过 Kafka 收发 HTTP 访问记录，供后台集中处理。 |
+| [recordstream](recordstream) | 通过 Redis Stream 收发 HTTP 访问记录，供后台集中处理。 |
+| [pprof](pprof) | 分析 Go 程序的 CPU 和内存占用，排查性能问题。 |
+| [redistest](redistest) | 测试时启动 Redis 容器，给每个测试用例分配独立的数据库。 |
+| [crypto](crypto) | 提供密码校验、数据加解密和数字签名等工具。 |
+| [types](types) | 提供时间戳转换、指针处理和邮箱、手机号格式校验等工具。 |
 
-`internal/publishqueue` 是消息组件共用的队列模块。`examples` 独立承载跨组件装配、用法示例和依赖边界测试。建表脚本与对应功能同模块发布，见[使用指南](docs/guide.md)。
+[使用指南](docs/guide.md) · [代码示例](examples) · [开发与发布](docs/development.md)
 
-## 依赖边界
+## 开源声明
 
-仅声明能力时，使用 `redis/contract`、`kafka/contract`、`redisstream/contract`、`token/contract` 和 `oss/contract`。这些包不引入底层服务驱动。只有需要直接操作 Redis 客户端时才使用 `redis.Client` 资源键。限流算法和滑动窗口脚本归 `ratelimit` 管理。
+本项目采用 [Apache License 2.0](LICENSE) 开源。
 
-[eventkafka](eventkafka) 负责消息转换，Kafka 的插件装配在 [eventkafka/plugin](eventkafka/plugin)。锁接口位于 `distlock`，Redis 实现位于 `distlock/redislock`。Token 的 Redis 存储和 HTTP 中间件分别在 `token/redisstore` 和 `token/tokenhttp`。跨组件验证集中在 [examples/integration](examples/integration)，见[依赖测试](examples/deps_test.go)。
-
-## 模块发布
-
-当前仓库间依赖使用 `v0.0.0` 表示本地开发版本，`go.work` 将这些版本映射到同级源码。各模块的 `go.mod` 不包含磁盘路径。新机器应先检出两个仓库。尚未发布的组件无法通过公开代理下载。
-
-首次发布先给 Boot 核心选择正式版本，再按依赖顺序发布扩展。发布某个模块前，将该模块依赖的本地占位版本更新为已发布版本，关闭工作区后在模块目录执行 `go mod tidy`、`go test ./...` 和 `go vet ./...`，提交对应的 `go.mod` 和 `go.sum`。Git 标签使用相对于仓库根的模块路径作为前缀，例如 `redis/v1.0.0`。仅修改 Redis 实现时无需重新发布 Boot。
-
-所有前置版本均已发布后，执行 `make check-release`。该目标先核对工作区清单，再逐模块设置 `GOWORK=off`，执行 `go mod tidy -diff`、`go vet ./...` 和 `go test -count=1 ./...`。本地占位版本无法用于这一步。内部模块也需要单独打标签，例如 `internal/publishqueue/v1.0.0`。`examples` 只需通过验证。
+Copyright 2026 zwei
