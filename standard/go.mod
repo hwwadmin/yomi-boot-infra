@@ -3,7 +3,7 @@ module github.com/hwwadmin/yomi-boot-infra/standard
 go 1.26.0
 
 require (
-	github.com/hwwadmin/yomi-boot v0.0.0
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
 	github.com/hwwadmin/yomi-boot-infra/database v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/distlock v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/httprecord v0.0.0

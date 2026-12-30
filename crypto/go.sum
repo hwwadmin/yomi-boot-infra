@@ -1,5 +1,7 @@
 github.com/emmansun/gmsm v0.45.0 h1:PU/6ObyR3g05YN3jn1L5GZDowzyAi8Xhkq4svzYNyiA=
 github.com/emmansun/gmsm v0.45.0/go.mod h1:HgLSvmdePGLo+Fo2PNgdTQU6lqAepSyriSQJRpECY6w=
+github.com/hwwadmin/yomi-boot v1.0.4-rc.1 h1:wMkexE0xP3MC2gBdRvQV2wUWoPffwLxAWYBSnDnw25s=
+github.com/hwwadmin/yomi-boot v1.0.4-rc.1/go.mod h1:kCTGOm2oMgArqVW6oJ7ORqjGe/wlq3tCfr0tov6NtBU=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
 github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
 github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 h1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=

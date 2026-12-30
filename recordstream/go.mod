@@ -3,7 +3,7 @@ module github.com/hwwadmin/yomi-boot-infra/recordstream
 go 1.26.0
 
 require (
-	github.com/hwwadmin/yomi-boot v0.0.0
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
 	github.com/hwwadmin/yomi-boot-infra/httprecord v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/redisstream v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/redistest v0.0.0

@@ -4,7 +4,7 @@
 
 ## 本地开发
 
-将两个仓库放在同一父目录下，目录名分别为 `yomi-boot` 和 `yomi-boot-infra`。使用 Go 1.26 或更高版本。在本仓库根目录运行下列命令。
+使用 Go 1.26 或更高版本。只需检出 `yomi-boot-infra`，Go 会按各模块的 `go.mod` 下载 `yomi-boot`。在本仓库根目录运行下列命令。
 
 ```sh
 go test ./examples/standard
@@ -48,8 +48,10 @@ r.Manage("orders", app.Hooks{Entry: true, Start: worker.Start})
 
 ## 模块发布
 
-当前仓库间依赖使用 `v0.0.0` 表示本地开发版本，`go.work` 将这些版本映射到同级源码。各模块的 `go.mod` 不包含磁盘路径。新机器应先检出两个仓库。尚未发布的组件无法通过公开代理下载。
+依赖 Boot 的模块统一使用已发布的 `github.com/hwwadmin/yomi-boot v1.0.4-rc.1`。升级时同步更新这些模块的 `go.mod` 和 `go.sum`。`make check-modules` 会检查 Boot 的实际解析结果，拒绝工作区覆盖。
 
-首次发布先给 Boot 核心选择正式版本，再按依赖顺序发布扩展。发布某个模块前，将该模块依赖的本地占位版本更新为已发布版本，关闭工作区后在模块目录执行 `go mod tidy`、`go test ./...` 和 `go vet ./...`，提交对应的 `go.mod` 和 `go.sum`。Git 标签使用相对于仓库根的模块路径作为前缀，例如 `redis/v1.0.0`。仅修改 Redis 实现时无需重新发布 Boot。
+`go.work` 只管理 Infra 仓库内的模块。模块之间尚未发布的依赖使用 `v0.0.0`，由工作区映射到本仓库内的源码。
+
+按依赖顺序发布扩展。发布某个模块前，将该模块依赖的本地占位版本更新为已发布版本，关闭工作区后在模块目录执行 `go mod tidy`、`go test ./...` 和 `go vet ./...`，提交对应的 `go.mod` 和 `go.sum`。Git 标签使用相对于仓库根的模块路径作为前缀，例如 `redis/v1.0.0`。仅修改 Redis 实现时无需重新发布 Boot。
 
 所有前置版本均已发布后，执行 `make check-release`。该目标先核对工作区清单，再逐模块设置 `GOWORK=off`，执行 `go mod tidy -diff`、`go vet ./...` 和 `go test -count=1 ./...`。本地占位版本无法用于这一步。内部模块也需要单独打标签，例如 `internal/publishqueue/v1.0.0`。`examples` 只需通过验证。

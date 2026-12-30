@@ -26,9 +26,7 @@ func main() {
 	listed := map[string]bool{}
 	for _, m := range work.Use {
 		path := filepath.ToSlash(filepath.Clean(m.DiskPath))
-		if path != "../yomi-boot" {
-			listed[path] = true
-		}
+		listed[path] = true
 	}
 	dirs := map[string]bool{}
 	if err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
@@ -53,6 +51,7 @@ func main() {
 	if !maps.Equal(dirs, listed) || !maps.Equal(dirs, targets) {
 		log.Fatalf("go.mod %v\ngo.work %v\nMakefile %v", modules, slices.Sorted(maps.Keys(listed)), slices.Sorted(maps.Keys(targets)))
 	}
+	checkBootVersion()
 	checkTestImports(modules)
 	checkSchedulerDependencies()
 	fmt.Printf("已核对 %d 个模块及测试导入\n", len(modules))
@@ -67,6 +66,21 @@ func main() {
 		run(dir, "mod", "tidy", "-diff")
 		run(dir, "vet", "./...")
 		run(dir, "test", "-count=1", "./...")
+	}
+}
+
+// 防止工作区覆盖已发布的 Boot 依赖。
+func checkBootVersion() {
+	const boot = "github.com/hwwadmin/yomi-boot"
+	var mod struct {
+		Version string
+		Replace *struct{ Dir string }
+	}
+	if err := json.Unmarshal(run(".", "list", "-m", "-json", boot), &mod); err != nil {
+		log.Fatal(err)
+	}
+	if mod.Version == "" || mod.Version == "v0.0.0" || mod.Replace != nil {
+		log.Fatalf("%s 必须直接使用已发布版本，当前版本 %q，替换项 %v", boot, mod.Version, mod.Replace)
 	}
 }
 

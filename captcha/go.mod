@@ -3,7 +3,7 @@ module github.com/hwwadmin/yomi-boot-infra/captcha
 go 1.26.0
 
 require (
-	github.com/hwwadmin/yomi-boot v0.0.0
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
 	github.com/hwwadmin/yomi-boot-infra/redis v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/redistest v0.0.0
 	github.com/mojocn/base64Captcha v1.3.8

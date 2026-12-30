@@ -2,7 +2,7 @@ module github.com/hwwadmin/yomi-boot-infra/httprecord
 
 go 1.26.0
 
-require github.com/hwwadmin/yomi-boot v0.0.0
+require github.com/hwwadmin/yomi-boot v1.0.4-rc.1
 
 require (
 	github.com/go-viper/mapstructure/v2 v2.4.0 // indirect

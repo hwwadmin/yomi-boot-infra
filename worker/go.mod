@@ -3,7 +3,7 @@ module github.com/hwwadmin/yomi-boot-infra/worker
 go 1.26.0
 
 require (
-	github.com/hwwadmin/yomi-boot v0.0.0
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
 	github.com/panjf2000/ants/v2 v2.12.1
 )
 

@@ -3,7 +3,7 @@ module github.com/hwwadmin/yomi-boot-infra/kafka
 go 1.26.0
 
 require (
-	github.com/hwwadmin/yomi-boot v0.0.0
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
 	github.com/hwwadmin/yomi-boot-infra/internal/publishqueue v0.0.0
 	github.com/hwwadmin/yomi-boot-infra/worker v0.0.0
 	github.com/segmentio/kafka-go v0.4.47

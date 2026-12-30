@@ -1,7 +1,6 @@
 go 1.26.0
 
 use (
-	../yomi-boot
 	./captcha
 	./cronjob
 	./crypto
@@ -32,7 +31,6 @@ use (
 )
 
 replace (
-	github.com/hwwadmin/yomi-boot v0.0.0 => ../yomi-boot
 	github.com/hwwadmin/yomi-boot-infra/crypto v0.0.0 => ./crypto
 	github.com/hwwadmin/yomi-boot-infra/database v0.0.0 => ./database
 	github.com/hwwadmin/yomi-boot-infra/distlock v0.0.0 => ./distlock
