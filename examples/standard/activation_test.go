@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,43 @@ import (
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
 )
+
+// 配置读取者不应承接开关。删除真实提供者时，即使同一段的其他插件仍在也必须报错。
+func TestExplicitResourceOwners(t *testing.T) {
+	const yaml = eventResources + `token: {enabled: true, token_ttl_minutes: 30, store_prefix: test}
+ratelimit: {enabled: true}
+oss: {enabled: true, provider: s3, s3: {region: test, access_key_id: test, secret_access_key: test}}
+pprof: {enabled: true, addr: "127.0.0.1:6060"}
+`
+	p, err := extensionPlan(t, yaml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := map[string]string{
+		"db": "db.enabled", "redis": "redis.enabled", "redisratelimit": "ratelimit.enabled",
+		"token": "token.enabled", "oss": "oss.enabled", "pprof": "pprof.enabled",
+	}
+	for _, step := range p.Steps {
+		if key, ok := owners[step.ID]; ok {
+			if !slices.Equal(step.ActivatedBy, []string{key}) || !slices.Equal(step.ActivationKeys, step.ActivatedBy) {
+				t.Fatalf("owner %s: %+v", key, step)
+			}
+			delete(owners, step.ID)
+			if _, err := extensionPlan(t, yaml, step.ID); !errors.Is(err, app.ErrConfig) || !strings.Contains(err.Error(), key) {
+				t.Fatalf("removed %s: %v", step.ID, err)
+			}
+		}
+		switch step.ID {
+		case "tx", "timezone", "redis-service", "redis-lock", "http.engine", "http.listen", "http.guard", "http.token":
+			if len(step.ActivationKeys) != 0 {
+				t.Fatalf("unexpected owner: %+v", step)
+			}
+		}
+	}
+	if len(owners) != 0 {
+		t.Fatalf("missing owners: %v", owners)
+	}
+}
 
 func TestRoleSwitchesIgnoreRegistrationHistory(t *testing.T) {
 	for _, tc := range []struct {
@@ -60,7 +98,7 @@ func TestRoleSwitchesIgnoreRegistrationHistory(t *testing.T) {
 					must(b.Remove(id))
 					must(b.Use(off))
 				case "active", "blank", "blank-readded", "wrong-type":
-					spec := plugin.Spec{Enabled: true, New: func() plugin.Unit { panic("dry run") }}
+					spec := plugin.Spec{Mode: plugin.ModeEnabled, New: func() plugin.Unit { panic("dry run") }}
 					if mode == "active" {
 						spec.Provides, spec.Entry = tc.outputs, tc.entry
 					}
@@ -127,7 +165,7 @@ log:
 				if err != nil {
 					t.Fatal(err)
 				}
-				impl := plugin.Fixed(role.id, plugin.Spec{Enabled: true, Provides: tc.outputs, New: func() plugin.Unit { panic("dry run") }}).ActivatedBy(role.key)
+				impl := plugin.Fixed(role.id, plugin.Spec{Mode: plugin.ModeEnabled, Provides: tc.outputs, New: func() plugin.Unit { panic("dry run") }}).ActivatedBy(role.key)
 				if tc.readd {
 					if err := b.Remove(role.id); err != nil {
 						t.Fatal(err)

@@ -72,7 +72,7 @@ func TestManagedStopMidBatch(t *testing.T) {
 		},
 	}
 	b := app.New(app.Options{})
-	if err = b.Use(plugin.Fixed("worker", plugin.Spec{Enabled: true, Entry: plugin.Worker, New: func() plugin.Unit { return worker }})); err != nil {
+	if err = b.Use(plugin.Fixed("worker", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return worker }})); err != nil {
 		t.Fatal(err)
 	}
 	runtime, err = b.Build(t.Context())
@@ -119,7 +119,7 @@ func TestDuplicateSubscriptionFailsBeforeDelivery(t *testing.T) {
 				runtime.RequestStop(nil)
 				return streamapi.HandleAck
 			}}
-			if err = b.Use(plugin.Fixed(name, plugin.Spec{Enabled: true, Entry: plugin.Worker, New: func() plugin.Unit { return w }})); err != nil {
+			if err = b.Use(plugin.Fixed(name, plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return w }})); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -35,6 +35,8 @@ func TestReplayPolicyAtBuild(t *testing.T) {
 		{"auto absent", "", "inbox_scheduler_enabled: true", nil},
 		{"auto unconfirmed", noAck, "inbox_scheduler_enabled: true", app.ErrConflict},
 		{"auto confirmed", confirmed, "inbox_scheduler_enabled: true", nil},
+		{"auto cleanup unconfirmed", noAck, "inbox_scheduler_enabled: true, inbox_cleanup_enabled: true", app.ErrConflict},
+		{"auto cleanup absent", "", "inbox_scheduler_enabled: true, inbox_cleanup_enabled: true", nil},
 		{"off", noAck, "receiver_enabled: true, inbox_replay: off", nil},
 		{"empty explicit scheduler", "", "inbox_scheduler_enabled: true, inbox_replay: off", app.ErrConfig},
 		{"off cleanup only", noAck, "inbox_scheduler_enabled: true, inbox_cleanup_enabled: true, inbox_replay: off", nil},
@@ -45,6 +47,8 @@ func TestReplayPolicyAtBuild(t *testing.T) {
 		{"required absent", "", "inbox_scheduler_enabled: true, inbox_replay: required", app.ErrMissing},
 		{"required confirmed", confirmed, "inbox_scheduler_enabled: true, inbox_replay: required", nil},
 		{"outbox unconfirmed", noAck, "outbox_dispatch_enabled: true, inbox_replay: off", app.ErrMissing},
+		{"outbox with cleanup unconfirmed", noAck, "outbox_dispatch_enabled: true, inbox_scheduler_enabled: true, inbox_cleanup_enabled: true, inbox_replay: off", app.ErrMissing},
+		{"outbox with cleanup confirmed", confirmed, "outbox_dispatch_enabled: true, inbox_scheduler_enabled: true, inbox_cleanup_enabled: true, inbox_replay: off", nil},
 		{"invalid", "", "inbox_scheduler_enabled: true, inbox_replay: unknown", app.ErrConfig},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -177,7 +181,7 @@ func TestSchedulerRoleSurvivesPruning(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := standard(t, 8082, "snowflake: {worker_id: 1}\nevent: {"+tc.flags+"}\n")
-			spec := plugin.Spec{Enabled: true, Entry: plugin.Worker, RunIfAvailable: tc.guard, New: func() plugin.Unit { panic("dry run") }}
+			spec := plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, Advanced: plugin.AdvancedOptions{RunIfAvailable: tc.guard}, New: func() plugin.Unit { panic("dry run") }}
 			replacement := plugin.Fixed("event-scheduler", spec).ActivatedBy("event.outbox_dispatch_enabled", "event.inbox_scheduler_enabled")
 			if err := b.Replace("event-scheduler", replacement); err != nil {
 				t.Fatal(err)

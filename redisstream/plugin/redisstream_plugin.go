@@ -23,8 +23,10 @@ func PublisherDefinition() plugin.Definition {
 		}
 		cfg := c.publisherConfig()
 		return plugin.Spec{
-			Enabled: true, Requires: []capability.Port{redis.Client.Port()}, Provides: []capability.Port{stream.Publish.Port()},
-			New: func() plugin.Unit { return &publisherUnit{config: cfg} },
+			Mode:     plugin.ModeEnabled,
+			Requires: []capability.Port{redis.Client.Port()},
+			Provides: []capability.Port{stream.Publish.Port()},
+			New:      func() plugin.Unit { return &publisherUnit{config: cfg} },
 		}
 	}).ActivatedBy(SectionKey + ".publisher_enabled")
 }
@@ -36,9 +38,11 @@ func ConsumerDefinition() plugin.Definition {
 		}
 		cfg := c.consumerConfig()
 		return plugin.Spec{
-			Enabled: true, Requires: []capability.Port{redis.Client.Port()}, Provides: []capability.Port{stream.Consumers.Port()},
-			IntakeBlock: time.Duration(cfg.BlockMS) * time.Millisecond,
-			New:         func() plugin.Unit { return subscriptions(cfg) },
+			Mode:     plugin.ModeEnabled,
+			Requires: []capability.Port{redis.Client.Port()},
+			Provides: []capability.Port{stream.Consumers.Port()},
+			Advanced: plugin.AdvancedOptions{IntakeBlock: time.Duration(cfg.BlockMS) * time.Millisecond},
+			New:      func() plugin.Unit { return subscriptions(cfg) },
 		}
 	}).ActivatedBy(SectionKey + ".consumer_enabled")
 }

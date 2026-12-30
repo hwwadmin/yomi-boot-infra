@@ -28,10 +28,12 @@ func Definition() plugin.Definition {
 			outputs = append(outputs, events.Confirmed.Port())
 		}
 		return plugin.Spec{
-			Enabled: true, OnDemand: true, Provides: outputs, Requires: []capability.Port{broker.Publish.Port()},
-			New: func() plugin.Unit { return eventTransport(confirmed) },
+			Mode:     plugin.ModeOnDemand,
+			Provides: outputs,
+			Requires: []capability.Port{broker.Publish.Port()},
+			New:      func() plugin.Unit { return eventTransport(confirmed) },
 		}
-	}).ActivatedBy()
+	})
 }
 
 func eventTransport(confirmed bool) plugin.Unit {

@@ -27,7 +27,7 @@ func configured(id string, makeSpec func(redis.Config) plugin.Spec) plugin.Defin
 func ClientDefinition() plugin.Definition {
 	return configured(ClientName, func(cfg redis.Config) plugin.Spec {
 		return plugin.Spec{
-			Enabled:  true,
+			Mode:     plugin.ModeEnabled,
 			Provides: []capability.Port{redis.Client.Port()},
 			New: func() plugin.Unit {
 				r := &plugin.MonitoredResource{}
@@ -43,7 +43,7 @@ func ClientDefinition() plugin.Definition {
 				return r
 			},
 		}
-	})
+	}).ActivatedBy(SectionKey + ".enabled")
 }
 
 func ServiceDefinition() plugin.Definition {
@@ -51,5 +51,5 @@ func ServiceDefinition() plugin.Definition {
 		return plugin.Value(cache.Service, []capability.Port{redis.Client.Port()}, func(_ context.Context, s plugin.Scope) (cache.Commands, error) {
 			return redis.NewRedisHelper(plugin.MustGet(s, redis.Client), redis.WithCommandTimeout(cfg.CommandTimeout())), nil
 		}, nil)
-	}).ActivatedBy()
+	})
 }

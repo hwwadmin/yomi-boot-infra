@@ -16,10 +16,10 @@ func Definition() plugin.Definition {
 		}
 		// 诊断监听由宿主管理，不能替代业务入口。
 		return plugin.Spec{
-			Enabled: true,
-			New:     func() plugin.Unit { return &unit{cfg: c.ToConfig()} },
+			Mode: plugin.ModeEnabled,
+			New:  func() plugin.Unit { return &unit{cfg: c.ToConfig()} },
 		}
-	})
+	}).ActivatedBy(SectionKey + ".enabled")
 }
 
 type unit struct {

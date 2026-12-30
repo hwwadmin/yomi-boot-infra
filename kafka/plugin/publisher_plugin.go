@@ -17,7 +17,7 @@ func PublisherDefinition() plugin.Definition {
 			return plugin.Disabled(SectionKey + ".publisher_enabled=false")
 		}
 		return plugin.Spec{
-			Enabled:  true,
+			Mode:     plugin.ModeEnabled,
 			Provides: []capability.Port{broker.Publish.Port()},
 			New: func() plugin.Unit {
 				return &publisherUnit{config: c.ToPublisherConfig()}

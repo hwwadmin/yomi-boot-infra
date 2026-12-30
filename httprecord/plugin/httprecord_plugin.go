@@ -105,7 +105,7 @@ func memorySpec(_ httprecord.ConsumerConfig, cfg httprecord.MemoryConfig) (plugi
 		return plugin.Spec{}, err
 	}
 	return plugin.Spec{
-		Enabled:  true,
+		Mode:     plugin.ModeEnabled,
 		Provides: []capability.Port{records.Service.Port()},
 		Requires: []capability.Port{records.Handler.Port()},
 		New:      func() plugin.Unit { return &memoryUnit{cfg: cfg} },

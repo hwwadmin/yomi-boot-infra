@@ -65,7 +65,7 @@ func TestRoleDependencies(t *testing.T) {
 				got = append(got, p.Name())
 			}
 			slices.Sort(got)
-			if !spec.Enabled || !slices.Equal(got, tc.want) {
+			if spec.Mode != plugin.ModeEnabled || !slices.Equal(got, tc.want) {
 				t.Fatalf("requires %v, want %v", got, tc.want)
 			}
 			if tc.resources == nil {

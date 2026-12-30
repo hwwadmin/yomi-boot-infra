@@ -36,6 +36,10 @@ func registerRedis(b *app.Builder) error {
 
 在 YAML 中配置 `redis.enabled: true` 和 `redis.addr`。用 `redis/contract` 中的 `cache.Service` 声明依赖。需要分布式锁时，额外注册 `distlock/plugin` 的 `lockplugin.Definition()`。连接释放由 Redis 客户端负责。
 
+只有 `ClientDefinition` 通过 `.ActivatedBy("redis.enabled")` 承接该开关。缓存服务和分布式锁也读取 Redis 配置，但不能替代连接池。给已有定义追加日志绑定时使用 `def = def.WithOptional(base.Log.Port())`。
+
+自定义插件直接构造 `plugin.Spec` 时，为普通插件设置 `Mode: plugin.ModeEnabled`。限流关闭时使用 `ModeFallback`，Kafka 事件适配器使用 `ModeOnDemand`。条件入口、确认能力约束和单次阻塞时长在 `Spec.Advanced` 中声明。事件调度器按[传输策略](../event/plugin/transport.go)统一决定何时跳过、何时要求确认，保留 Inbox 和 Outbox 各自的开关。
+
 `internal/publishqueue` 是消息组件共用的队列模块。`examples` 独立承载跨组件装配、用法示例和依赖边界测试。建表脚本与对应功能同模块发布，见[使用指南](guide.md)。
 
 ## 依赖边界

@@ -18,11 +18,11 @@ func Definition() plugin.Definition {
 			noop := plugin.Value(ratelimit.Limit, nil, func(context.Context, plugin.Scope) (redisratelimit.LimitService, error) {
 				return redisratelimit.NewNoop(), nil
 			}, nil)
-			noop.Fallback = true
+			noop.Mode = plugin.ModeFallback
 			return noop
 		}
 		return plugin.Spec{
-			Enabled:  true,
+			Mode:     plugin.ModeEnabled,
 			Requires: []capability.Port{cache.Service.Port()},
 			Provides: []capability.Port{ratelimit.Limit.Port(), ratelimit.Enforced.Port()},
 			New: func() plugin.Unit {
@@ -35,5 +35,5 @@ func Definition() plugin.Definition {
 				}}
 			},
 		}
-	})
+	}).ActivatedBy(SectionKey + ".enabled")
 }

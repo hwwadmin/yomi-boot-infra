@@ -119,13 +119,6 @@ func (c BootConfig) Validate() error {
 	return nil
 }
 
-func (c BootConfig) replayGuard() []capability.Port {
-	if c.InboxSchedulerEnabled && !c.OutboxDispatchEnabled && !c.InboxCleanupEnabled && (c.InboxReplay == "" || c.InboxReplay == event.ReplayAuto) {
-		return []capability.Port{events.Confirmed.Port(), events.Transport.Port()}
-	}
-	return nil
-}
-
 // ConfigSection 返回 event 配置段
 func ConfigSection() config.Section {
 	return plugin.SettingsFor(SectionKey, func(c BootConfig) []plugin.Role {
@@ -140,7 +133,7 @@ func ConfigSection() config.Section {
 			roles = append(roles, plugin.Role{Switch: "outbox_dispatch_enabled", Entry: plugin.Worker})
 		}
 		if c.InboxSchedulerEnabled {
-			roles = append(roles, plugin.Role{Switch: "inbox_scheduler_enabled", Entry: plugin.Worker, SkipIfMissing: c.replayGuard()})
+			roles = append(roles, plugin.Role{Switch: "inbox_scheduler_enabled", Entry: plugin.Worker, SkipIfMissing: c.schedulerTransport().guard})
 		}
 		return roles
 	})

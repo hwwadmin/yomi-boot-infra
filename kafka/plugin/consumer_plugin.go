@@ -17,7 +17,7 @@ func ConsumerDefinition() plugin.Definition {
 			return plugin.Disabled("kafka.consumer_enabled=false")
 		}
 		return plugin.Spec{
-			Enabled:  true,
+			Mode:     plugin.ModeEnabled,
 			Provides: []capability.Port{broker.Consumers.Port()},
 			New: func() plugin.Unit {
 				r := &plugin.Resource{}

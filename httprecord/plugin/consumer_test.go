@@ -70,7 +70,7 @@ func TestMemoryConsumerRoundTripAndDrain(t *testing.T) {
 			return accesslog.HandleOK()
 		}, nil
 	}, nil))
-	if err := b.Use(handler, plugin.Fixed("producer", plugin.Spec{Enabled: true, Entry: plugin.Worker, Requires: []capability.Port{records.Service.Port()}, New: func() plugin.Unit { return p }})); err != nil {
+	if err := b.Use(handler, plugin.Fixed("producer", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, Requires: []capability.Port{records.Service.Port()}, New: func() plugin.Unit { return p }})); err != nil {
 		t.Fatal(err)
 	}
 	r, err := b.Build(t.Context())
@@ -132,7 +132,7 @@ func TestMemoryConsumerWaitsForReadiness(t *testing.T) {
 			return accesslog.HandleOK()
 		}, nil
 	}, nil))
-	send := plugin.Fixed("writer", plugin.Spec{Enabled: true, Requires: []capability.Port{records.Service.Port()}, New: func() plugin.Unit {
+	send := plugin.Fixed("writer", plugin.Spec{Mode: plugin.ModeEnabled, Requires: []capability.Port{records.Service.Port()}, New: func() plugin.Unit {
 		return &plugin.Resource{Open: func(ctx context.Context, s plugin.Scope) error {
 			plugin.MustGet(s, records.Service).Handle(ctx, &accesslog.Record{Path: "/early"})
 			return nil

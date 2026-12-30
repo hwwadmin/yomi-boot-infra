@@ -22,7 +22,7 @@ func Definition() plugin.Definition {
 		}
 		return plugin.Spec{
 			Entry:    plugin.Worker,
-			Enabled:  true,
+			Mode:     plugin.ModeEnabled,
 			Requires: []capability.Port{base.App.Port(), database.Primary.Port(), lockkeys.Factory.Port()},
 			New: func() plugin.Unit {
 				return &cleaner{cfg: c.ToConfig()}

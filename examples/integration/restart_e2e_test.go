@@ -98,7 +98,7 @@ func TestInboxRestartAfterBusinessCommit(t *testing.T) {
 			return outcome
 		}
 		b := app.New(app.Options{})
-		if err = b.Use(plugin.Fixed("orders", plugin.Spec{Enabled: true, Entry: plugin.Worker, New: func() plugin.Unit { return sub }})); err != nil {
+		if err = b.Use(plugin.Fixed("orders", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return sub }})); err != nil {
 			t.Fatal(err)
 		}
 		runtime, err = b.Build(t.Context())

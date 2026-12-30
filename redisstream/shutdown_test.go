@@ -36,7 +36,7 @@ func TestIdleReadReleasedBeforeRuntimeReturns(t *testing.T) {
 				return streamapi.HandleAck
 			}}
 			b := app.New(app.Options{ShutdownTimeout: 600 * time.Millisecond})
-			if err = b.Use(plugin.Fixed("reader", plugin.Spec{Enabled: true, Entry: plugin.Worker, New: func() plugin.Unit { return w }})); err != nil {
+			if err = b.Use(plugin.Fixed("reader", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return w }})); err != nil {
 				t.Fatal(err)
 			}
 			r, err := b.Build(t.Context())

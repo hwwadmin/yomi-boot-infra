@@ -24,5 +24,5 @@ func Definition() plugin.Definition {
 		return plugin.Value(locks.Factory, []capability.Port{redis.Client.Port()}, func(_ context.Context, s plugin.Scope) (distlock.DistLockFactory, error) {
 			return redislock.NewFactory(plugin.MustGet(s, redis.Client))
 		}, nil)
-	}).ActivatedBy()
+	})
 }

@@ -42,7 +42,7 @@ func TestRecordCollectionRole(t *testing.T) {
 			if err := b.Remove("http.listen"); err != nil {
 				t.Fatal(err)
 			}
-			blank := plugin.Fixed("http.record", plugin.Spec{Enabled: true, New: func() plugin.Unit {
+			blank := plugin.Fixed("http.record", plugin.Spec{Mode: plugin.ModeEnabled, New: func() plugin.Unit {
 				return &plugin.Resource{Open: func(context.Context, plugin.Scope) error { return nil }}
 			}})
 			switch tc.change {

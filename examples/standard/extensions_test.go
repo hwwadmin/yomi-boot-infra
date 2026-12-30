@@ -145,7 +145,7 @@ func TestIndependentLocationAndLockReplacement(t *testing.T) {
 		if err := b.Replace("redis-lock", locks); err != nil {
 			t.Fatal(err)
 		}
-		check := plugin.Fixed("check-deps", plugin.Spec{Enabled: true, Requires: []capability.Port{base.Location.Port(), base.App.Port(), lockkeys.Factory.Port()}, New: func() plugin.Unit {
+		check := plugin.Fixed("check-deps", plugin.Spec{Mode: plugin.ModeEnabled, Requires: []capability.Port{base.Location.Port(), base.App.Port(), lockkeys.Factory.Port()}, New: func() plugin.Unit {
 			return &plugin.Resource{Open: func(_ context.Context, s plugin.Scope) error {
 				if plugin.MustGet(s, base.Location) != time.UTC || plugin.MustGet(s, base.App).Name() != "custom-deps" || plugin.MustGet(s, lockkeys.Factory) != (replacementLocks{}) {
 					return errors.New("replacement not injected")

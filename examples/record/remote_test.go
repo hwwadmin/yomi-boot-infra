@@ -77,7 +77,7 @@ func TestPublisherWorkerCannotReplaceSubscription(t *testing.T) {
 	if err := b.Remove(httprecordplugin.ConsumerName); err != nil {
 		t.Fatal(err)
 	}
-	spec := plugin.Spec{Enabled: true, Entry: plugin.Worker, Provides: []capability.Port{records.Service.Port()}, New: func() plugin.Unit { panic("plan only") }}
+	spec := plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, Provides: []capability.Port{records.Service.Port()}, New: func() plugin.Unit { panic("plan only") }}
 	publisher := plugin.Fixed(httprecordplugin.Name, spec).ActivatedBy("http_record.enabled")
 	if err := b.Replace(httprecordplugin.Name, publisher); err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestRemovedRecordConsumer(t *testing.T) {
 				t.Fatal(err)
 			}
 		} else {
-			blank := plugin.Fixed(id, plugin.Spec{Enabled: true, New: func() plugin.Unit { return &plugin.Resource{} }})
+			blank := plugin.Fixed(id, plugin.Spec{Mode: plugin.ModeEnabled, New: func() plugin.Unit { return &plugin.Resource{} }})
 			if err := b.Replace(id, blank.ActivatedBy("http_record.consumer.enabled")); err != nil {
 				t.Fatal(err)
 			}

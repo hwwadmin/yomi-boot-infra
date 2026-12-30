@@ -82,7 +82,7 @@ func TestManagedPauseRechecksPending(t *testing.T) {
 				return streamapi.HandleAck
 			}}
 			b := app.New(app.Options{HealthPolicies: map[string]app.HealthPolicy{"dep": app.Critical}, HealthInterval: 5 * time.Millisecond, PauseOnCriticalFailure: true})
-			if err = b.Use(plugin.Fixed("dep", plugin.Spec{Enabled: true, New: func() plugin.Unit { return dep }}), plugin.Fixed("reader", plugin.Spec{Enabled: true, Entry: plugin.Worker, New: func() plugin.Unit { return reader }})); err != nil {
+			if err = b.Use(plugin.Fixed("dep", plugin.Spec{Mode: plugin.ModeEnabled, New: func() plugin.Unit { return dep }}), plugin.Fixed("reader", plugin.Spec{Mode: plugin.ModeEnabled, Entry: plugin.Worker, New: func() plugin.Unit { return reader }})); err != nil {
 				t.Fatal(err)
 			}
 			r, err = b.Build(ctx)

@@ -23,7 +23,6 @@ import (
 	"github.com/hwwadmin/yomi-boot/app"
 	"github.com/hwwadmin/yomi-boot/boot"
 	"github.com/hwwadmin/yomi-boot/boot/base"
-	"github.com/hwwadmin/yomi-boot/capability"
 	"github.com/hwwadmin/yomi-boot/plugin"
 	"github.com/hwwadmin/yomi-boot/web"
 )
@@ -73,7 +72,7 @@ func New(opts app.Options) (*app.Builder, error) {
 	}
 	services = append(services, httprecordplugin.Definitions(kafkarecord.Backend(), streamrecord.Backend())...)
 	for n := range services {
-		services[n].Context = []capability.Key[capability.ContextBinder]{base.Log}
+		services[n] = services[n].WithOptional(base.Log.Port())
 	}
 	services = append(services, recordhttp.Definition(tokenapi.SessionIdentity), tokenplugin.Middleware(nil))
 	if err = b.Use(services...); err != nil {

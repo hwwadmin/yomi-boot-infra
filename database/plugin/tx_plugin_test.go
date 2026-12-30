@@ -44,7 +44,7 @@ func TestLocalTxUsesBorrowedSource(t *testing.T) {
 					return rollback
 				})
 			}}
-			if err := b.Use(plugin.Fixed("probe", plugin.Spec{Enabled: true, Requires: []capability.Port{database.Tx.Port()}, New: func() plugin.Unit { return probe }})); err != nil {
+			if err := b.Use(plugin.Fixed("probe", plugin.Spec{Mode: plugin.ModeEnabled, Requires: []capability.Port{database.Tx.Port()}, New: func() plugin.Unit { return probe }})); err != nil {
 				t.Fatal(err)
 			}
 			r, err := b.Build(t.Context())

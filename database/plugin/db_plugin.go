@@ -18,7 +18,7 @@ func Definition() plugin.Definition {
 			return plugin.Disabled(SectionKey + ".enabled=false")
 		}
 		return plugin.Spec{
-			Enabled:  true,
+			Mode:     plugin.ModeEnabled,
 			Provides: []capability.Port{database.Primary.Port()},
 			New: func() plugin.Unit {
 				r := &plugin.MonitoredResource{}
@@ -39,5 +39,5 @@ func Definition() plugin.Definition {
 				return r
 			},
 		}
-	})
+	}).ActivatedBy(SectionKey + ".enabled")
 }

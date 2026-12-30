@@ -24,5 +24,5 @@ func Definition() plugin.Definition {
 			store := redisstore.NewRedisStore(plugin.MustGet(s, cache.Service))
 			return token.NewService(token.NewUUIDGenerator(), store, c.ToConfig(), plugin.MustGet(s, lockkeys.Factory)), nil
 		}, nil)
-	})
+	}).ActivatedBy(SectionKey + ".enabled")
 }

@@ -77,31 +77,24 @@ func SchedulerDefinition() plugin.Definition {
 			return plugin.Disabled("event scheduler disabled")
 		}
 		cfg := c.schedulerConfig()
+		transport := c.schedulerTransport()
 		spec := plugin.Spec{
 			Entry:    plugin.Worker,
-			Enabled:  true,
+			Mode:     plugin.ModeEnabled,
 			Requires: persistence(cfg, lockkeys.Factory.Port()),
-			New:      func() plugin.Unit { return &unit{cfg: cfg} },
+			New:      func() plugin.Unit { return &unit{cfg: cfg, transport: transport.policy} },
 		}
 		if cfg.OutboxEnabled {
 			spec.Requires = append(spec.Requires, database.Tx.Port(), ids.Primary.Port())
 		}
-		if cfg.OutboxEnabled || cfg.InboxReplay == event.ReplayRequired {
-			spec.Requires = append(spec.Requires, events.Confirmed.Port())
-		} else if cfg.InboxReplay != event.ReplayOff {
-			spec.Optional = []capability.Port{events.Confirmed.Port()}
-			spec.RunIfAvailable = c.replayGuard()
-			if len(spec.RunIfAvailable) != 0 {
-				spec.Reason = "inbox_replay=auto without transport or cleanup"
-			}
-			spec.Constraints = []plugin.Constraint{{IfPresent: events.Transport.Port(), Require: events.Confirmed.Port()}}
-		}
+		transport.apply(&spec)
 		return spec
 	}).ActivatedBy(SectionKey+".outbox_dispatch_enabled", SectionKey+".inbox_scheduler_enabled")
 }
 
 type unit struct {
 	cfg       event.Config
+	transport event.ReplayPolicy
 	scheduler *event.Scheduler
 }
 
@@ -112,9 +105,10 @@ func (u *unit) Init(_ context.Context, s plugin.Scope) error {
 		deps.IDGenerator = plugin.MustGet(s, ids.Primary)
 	}
 	deps.DistLockFactory = plugin.MustGet(s, lockkeys.Factory)
-	if u.cfg.OutboxEnabled || u.cfg.InboxReplay == event.ReplayRequired {
+	switch u.transport {
+	case event.ReplayRequired:
 		deps.Transport = plugin.MustGet(s, events.Confirmed)
-	} else if u.cfg.InboxReplay != event.ReplayOff {
+	case event.ReplayAuto:
 		pub, _, err := plugin.Find(s, events.Confirmed)
 		if err != nil {
 			return err
