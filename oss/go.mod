@@ -9,7 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.36
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.71.0
 	github.com/aws/smithy-go v1.27.8
-	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.2
 )
 
 require (

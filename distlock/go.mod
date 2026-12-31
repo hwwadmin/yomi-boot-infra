@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/go-redsync/redsync/v4 v4.16.0
 	github.com/hashicorp/go-multierror v1.1.1
-	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.2
 	github.com/hwwadmin/yomi-boot-infra/redistest v1.0.0-rc.1
 	github.com/redis/go-redis/v9 v9.20.0
 )

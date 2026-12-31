@@ -19,6 +19,20 @@ import (
 	"github.com/hwwadmin/yomi-boot/web/router"
 )
 
+func TestDevListenAddr(t *testing.T) {
+	c, err := Load(filepath.Join("config", "dev.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := preset.NewListener(c.Config, &preset.Services{}, web.Routing{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Server.Addr; got != "127.0.0.1:8081" {
+		t.Fatalf("dev 监听地址 = %q, want 127.0.0.1:8081", got)
+	}
+}
+
 // 两个引擎同时处理相同请求。每次写出各自的响应和脱敏日志，停止其中一个不能影响另一个。
 type instanceAPI struct {
 	response.DefaultEncoder

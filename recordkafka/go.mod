@@ -3,7 +3,7 @@ module github.com/hwwadmin/yomi-boot-infra/recordkafka
 go 1.26.0
 
 require (
-	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.2
 	github.com/hwwadmin/yomi-boot-infra/httprecord v1.0.0-rc.1
 	github.com/hwwadmin/yomi-boot-infra/kafka v1.0.0-rc.1
 	github.com/segmentio/kafka-go v0.4.47

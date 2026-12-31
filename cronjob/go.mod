@@ -3,7 +3,7 @@ module github.com/hwwadmin/yomi-boot-infra/cronjob
 go 1.26.0
 
 require (
-	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.2
 	github.com/hwwadmin/yomi-boot-infra/distlock v1.0.0-rc.1
 	github.com/hwwadmin/yomi-boot-infra/redistest v1.0.0-rc.1
 	github.com/robfig/cron/v3 v3.0.1

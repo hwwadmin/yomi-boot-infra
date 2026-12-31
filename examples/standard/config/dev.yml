@@ -1,0 +1,16 @@
+app:
+  name: infra-example
+  env: dev
+  timezone: UTC
+http:
+  host: 127.0.0.1
+  port: 8081
+log:
+  dir: ./logs
+  rotation:
+    max_size_mb: 10
+    retention_days: 1
+    max_backups: 2
+    max_total_mb: 50
+snowflake:
+  worker_id: 1

@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/hwwadmin/yomi-boot v1.0.4-rc.1
+	github.com/hwwadmin/yomi-boot v1.0.4-rc.2
 	github.com/hwwadmin/yomi-boot-infra/crypto v1.0.0-rc.1
 	github.com/hwwadmin/yomi-boot-infra/distlock v1.0.0-rc.1
 	github.com/hwwadmin/yomi-boot-infra/redis v1.0.0-rc.1

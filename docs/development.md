@@ -16,6 +16,8 @@ make test
 
 ## 按需构造组件
 
+本地开发可参考[标准 HTTP 示例的 dev.yml](../examples/standard/config/dev.yml)。其中 `http.host` 设为 `127.0.0.1`，服务只在本机 IPv4 回环地址上监听。业务项目省略该字段时，仍按原来的 `:端口` 方式监听。
+
 常规 HTTP 服务可以用 [standard.Config](../standard/standard.go) 加载基础设施配置，在应用启动函数中调用 `standard.Open(ctx, r, cfg)`。把返回值中的具体字段传给业务构造函数。通过 [standard.NewListener](../standard/http.go) 组合路由和中间件，最后用 `web.Serve` 托管监听器。`web.Routing.AnonymousPaths` 为 `nil` 时沿用令牌配置，空切片会清空免验证清单。
 
 [跨组件示例](../examples/standard/standard.go) 演示了事件、消息、对象存储等可选功能。只运行 [Stream 消费者](../examples/stream-worker/main.go) 时，应用可以直接打开 Redis 和订阅端。
@@ -48,7 +50,7 @@ r.Manage("orders", app.Hooks{Entry: true, Start: worker.Start})
 
 ## 模块发布
 
-依赖 Boot 的模块统一使用已发布的 `github.com/hwwadmin/yomi-boot v1.0.4-rc.1`。升级时同步更新这些模块的 `go.mod` 和 `go.sum`。`make check-modules` 会检查 Boot 的实际解析结果，拒绝工作区覆盖。
+依赖 Boot 的模块统一使用已发布的 `github.com/hwwadmin/yomi-boot v1.0.4-rc.2`。升级时同步更新这些模块的 `go.mod` 和 `go.sum`。`make check-modules` 会检查 Boot 的实际解析结果，拒绝工作区覆盖。
 
 `go.work` 只登记 Infra 仓库内的模块，便于同时开发。每个模块的 `go.mod` 都声明依赖的具体版本，关闭工作区后也能独立构建。接入方可以按需执行 `go get github.com/hwwadmin/yomi-boot-infra/standard@v1.0.0-rc.1`。
 
