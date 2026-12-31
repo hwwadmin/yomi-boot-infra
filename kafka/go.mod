@@ -4,8 +4,8 @@ go 1.26.0
 
 require (
 	github.com/hwwadmin/yomi-boot v1.0.4-rc.2
-	github.com/hwwadmin/yomi-boot-infra/internal/publishqueue v1.0.0-rc.1
-	github.com/hwwadmin/yomi-boot-infra/worker v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/internal/publishqueue v1.0.0-rc.2
+	github.com/hwwadmin/yomi-boot-infra/worker v1.0.0-rc.2
 	github.com/segmentio/kafka-go v0.4.47
 	github.com/testcontainers/testcontainers-go v0.42.0
 )

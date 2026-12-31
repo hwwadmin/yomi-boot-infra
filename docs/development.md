@@ -52,8 +52,8 @@ r.Manage("orders", app.Hooks{Entry: true, Start: worker.Start})
 
 依赖 Boot 的模块统一使用已发布的 `github.com/hwwadmin/yomi-boot v1.0.4-rc.2`。升级时同步更新这些模块的 `go.mod` 和 `go.sum`。`make check-modules` 会检查 Boot 的实际解析结果，拒绝工作区覆盖。
 
-`go.work` 只登记 Infra 仓库内的模块，便于同时开发。每个模块的 `go.mod` 都声明依赖的具体版本，关闭工作区后也能独立构建。接入方可以按需执行 `go get github.com/hwwadmin/yomi-boot-infra/standard@v1.0.0-rc.1`。
+`go.work` 只登记 Infra 仓库内的模块，便于同时开发。每个模块的 `go.mod` 都声明依赖的具体版本，关闭工作区后也能独立构建。接入方可以按需执行 `go get github.com/hwwadmin/yomi-boot-infra/standard@v1.0.0-rc.2`。
 
-按依赖顺序发布扩展。发布某个模块前，先确认前置依赖的版本，关闭工作区后在模块目录执行 `go mod tidy`、`go test ./...` 和 `go vet ./...`，提交对应的 `go.mod` 和 `go.sum`。Git 标签使用相对于仓库根的模块路径作为前缀，例如 `redis/v1.0.0-rc.1`。仓库根标签只标记源码快照，Go 解析子模块时使用带目录前缀的标签。
+按依赖顺序发布扩展。发布某个模块前，先确认前置依赖的版本，关闭工作区后在模块目录执行 `go mod tidy`、`go test ./...` 和 `go vet ./...`，提交对应的 `go.mod` 和 `go.sum`。Git 标签使用相对于仓库根的模块路径作为前缀，例如 `redis/v1.0.0-rc.2`。仓库根标签只标记源码快照，Go 解析子模块时使用带目录前缀的标签。
 
-所有前置版本均已发布后，执行 `make check-release`。该目标先核对工作区清单，再逐模块设置 `GOWORK=off`，执行 `go mod tidy -diff`、`go vet ./...` 和 `go test -count=1 ./...`。内部模块也需要单独打标签，例如 `internal/publishqueue/v1.0.0-rc.1`。`examples` 只需通过验证。
+所有前置版本均已发布后，执行 `make check-release`。该目标先核对工作区清单，再逐模块设置 `GOWORK=off`，执行 `go mod tidy -diff`、`go vet ./...` 和 `go test -count=1 ./...`。内部模块也需要单独打标签，例如 `internal/publishqueue/v1.0.0-rc.2`。`examples` 只需通过验证。

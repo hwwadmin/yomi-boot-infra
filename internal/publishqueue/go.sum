@@ -2,8 +2,8 @@ github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/hwwadmin/yomi-boot v1.0.4-rc.2 h1:wlC812ngiIooTF0TkAkz0UYs8rr9VL7VJP/p3QWil9A=
 github.com/hwwadmin/yomi-boot v1.0.4-rc.2/go.mod h1:kCTGOm2oMgArqVW6oJ7ORqjGe/wlq3tCfr0tov6NtBU=
-github.com/hwwadmin/yomi-boot-infra/worker v1.0.0-rc.1 h1:n+dXB5NFqthTNoQ+ZjtvKaCR2xRZ3m7TMIj/f71R6IA=
-github.com/hwwadmin/yomi-boot-infra/worker v1.0.0-rc.1/go.mod h1:FTiOO/0EvGTEKdJvPg9s+XAxeeYZM6o3Nou8OIOUKOM=
+github.com/hwwadmin/yomi-boot-infra/worker v1.0.0-rc.2 h1:UEY01yivSAdEmGp5KVS3bw6uwAsQrJu2U4mSLFBvOT8=
+github.com/hwwadmin/yomi-boot-infra/worker v1.0.0-rc.2/go.mod h1:JszbZcKmRdi6Xb7n6yqO78Zp22kDmhEUuW4PHc6XsCM=
 github.com/panjf2000/ants/v2 v2.12.1 h1:BWvU2wHpyXWxhhNXsGB6JXLCNbshyLd1QxvoAmZnu10=
 github.com/panjf2000/ants/v2 v2.12.1/go.mod h1:tSQuaNQ6r6NRhPt+IZVUevvDyFMTs+eS4ztZc52uJTY=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=

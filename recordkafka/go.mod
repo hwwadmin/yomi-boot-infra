@@ -4,8 +4,8 @@ go 1.26.0
 
 require (
 	github.com/hwwadmin/yomi-boot v1.0.4-rc.2
-	github.com/hwwadmin/yomi-boot-infra/httprecord v1.0.0-rc.1
-	github.com/hwwadmin/yomi-boot-infra/kafka v1.0.0-rc.1
+	github.com/hwwadmin/yomi-boot-infra/httprecord v1.0.0-rc.2
+	github.com/hwwadmin/yomi-boot-infra/kafka v1.0.0-rc.2
 	github.com/segmentio/kafka-go v0.4.47
 )
 
@@ -31,8 +31,8 @@ require (
 	github.com/go-ole/go-ole v1.2.6 // indirect
 	github.com/go-viper/mapstructure/v2 v2.4.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/hwwadmin/yomi-boot-infra/internal/publishqueue v1.0.0-rc.1 // indirect
-	github.com/hwwadmin/yomi-boot-infra/worker v1.0.0-rc.1 // indirect
+	github.com/hwwadmin/yomi-boot-infra/internal/publishqueue v1.0.0-rc.2 // indirect
+	github.com/hwwadmin/yomi-boot-infra/worker v1.0.0-rc.2 // indirect
 	github.com/klauspost/compress v1.18.6 // indirect
 	github.com/lufia/plan9stats v0.0.0-20211012122336-39d0f177ccd0 // indirect
 	github.com/magiconair/properties v1.8.10 // indirect

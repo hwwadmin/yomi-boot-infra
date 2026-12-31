@@ -1,8 +1,8 @@
 github.com/hwwadmin/yomi-boot v1.0.4-rc.2 h1:wlC812ngiIooTF0TkAkz0UYs8rr9VL7VJP/p3QWil9A=
 github.com/hwwadmin/yomi-boot v1.0.4-rc.2/go.mod h1:kCTGOm2oMgArqVW6oJ7ORqjGe/wlq3tCfr0tov6NtBU=
-github.com/hwwadmin/yomi-boot-infra/eventapi v1.0.0-rc.1 h1:7dwvb/rF+qM/mE63VXm6XE1fTWokGlEZfOM0hMfE6es=
-github.com/hwwadmin/yomi-boot-infra/eventapi v1.0.0-rc.1/go.mod h1:RvhbSOLbsrg7aSzFGfBX/thijIVLXhTTT8Jlw6OoDIk=
-github.com/hwwadmin/yomi-boot-infra/kafka v1.0.0-rc.1 h1:O/8lvW03DKxKu1sIfueIexFgX6LgL+Jk1b5kJ0784pU=
-github.com/hwwadmin/yomi-boot-infra/kafka v1.0.0-rc.1/go.mod h1:lhIdf6QsU56pYjKtlixDQVNn/DldYCG7fBFyL/j2a+o=
+github.com/hwwadmin/yomi-boot-infra/eventapi v1.0.0-rc.2 h1:NJYVf+21GH9v16uL4XMYhG7eTrz8kXQFmsywdlqwmjc=
+github.com/hwwadmin/yomi-boot-infra/eventapi v1.0.0-rc.2/go.mod h1:RvhbSOLbsrg7aSzFGfBX/thijIVLXhTTT8Jlw6OoDIk=
+github.com/hwwadmin/yomi-boot-infra/kafka v1.0.0-rc.2 h1:B2FztLgMxYwSPdeGoZTejpKyo2/r66oJuRU2smBLpAA=
+github.com/hwwadmin/yomi-boot-infra/kafka v1.0.0-rc.2/go.mod h1:m40D6fBO4bwxDsxhCDAVzT8499BdARg0PTnQ1yQJ83I=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
 github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
