@@ -4,36 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/hwwadmin/yomi-boot-infra/database/dbtest"
 )
 
 func TestRequireExactRoot(t *testing.T) {
-	t.Run("mysql", func(t *testing.T) {
-		db, cleanup := dbtest.New(t, dbtest.WithSQL("CREATE TABLE tx_test_model(id BIGINT PRIMARY KEY,name varchar(80))"))
-		t.Cleanup(cleanup)
-		checkRequire(t, db)
-	})
-	t.Run("postgres", func(t *testing.T) {
-		port, name, cleanup := dbtest.PostgresStartInfo(t)
-		t.Cleanup(cleanup)
-		dsn := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=disable", dbtest.Host, port, dbtest.PostgresUser, dbtest.PostgresPassword, name)
-		db, err := sql.Open("pgx", dsn)
-		if err != nil {
+	dbtest.Run(t, dbtest.SchemaFiles{}, func(t *testing.T, pool *sql.DB) {
+		if _, err := pool.ExecContext(t.Context(), "CREATE TABLE tx_test_model(id BIGINT PRIMARY KEY,name varchar(80))"); err != nil {
 			t.Fatal(err)
 		}
-		pool := db
-		t.Cleanup(func() {
-			if err := pool.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		if _, err = db.Exec("CREATE TABLE tx_test_model(id BIGINT PRIMARY KEY,name varchar(80))"); err != nil {
-			t.Fatal(err)
-		}
-		checkRequire(t, db)
+		checkRequire(t, pool)
 	})
 }
 

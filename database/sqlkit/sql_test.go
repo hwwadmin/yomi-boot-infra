@@ -33,6 +33,7 @@ func TestTraceAndBind(t *testing.T) {
 	sink := &logSink{}
 	ctx := logger.Binding{Sink: sink}.BindContext(t.Context())
 	trace(ctx, pool, time.Now(), query, 0, sql.ErrNoRows)
+	trace(ctx, pool, time.Now(), query, 0, fmt.Errorf("cancelled: %w", context.Canceled))
 	trace(ctx, pool, time.Now(), query, 1, nil)
 	trace(ctx, pool, time.Now().Add(-2*time.Second), query, 1, nil)
 	trace(ctx, pool, time.Now(), query, 0, fmt.Errorf("sensitive bound value"))

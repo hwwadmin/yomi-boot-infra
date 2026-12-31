@@ -5,10 +5,13 @@
 package db
 
 import (
+	"database/sql"
+
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hwwadmin/yomi-boot-infra/database/dialect"
+	"github.com/hwwadmin/yomi-boot-infra/database/sqlmeta"
 	"github.com/hwwadmin/yomi-boot/errs"
 )
 
@@ -25,4 +28,9 @@ func IsDuplicateKey(err error, dbType dialect.DbType) bool {
 		}
 	}
 	return false
+}
+
+// IsDuplicateKeyFor 按执行写入的连接池识别唯一键冲突。
+func IsDuplicateKeyFor(pool *sql.DB, err error) bool {
+	return IsDuplicateKey(err, sqlmeta.Info(pool).Dialect)
 }

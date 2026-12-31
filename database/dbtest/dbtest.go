@@ -1,4 +1,4 @@
-// Package dbtest 提供基于 Testcontainers 的 MySQL 8.4 测试辅助。
+// Package dbtest 提供基于 Testcontainers 的 MySQL 和 PostgreSQL 测试辅助。
 //
 // 每个测试进程共用一个 mysql:8.4.11 容器，每个用例使用独立数据库，用例结束时删除该库。
 // 容器在测试进程退出时由 Testcontainers 回收。

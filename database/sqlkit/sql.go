@@ -1,4 +1,4 @@
-// Package sqlkit runs the framework's parameterized SQL on the bound transaction.
+// Package sqlkit 使用参数化 SQL，按连接池复用上下文中的事务。SQL 模板与列映射由调用方提供。
 package sqlkit
 
 import (
@@ -16,7 +16,7 @@ import (
 	"github.com/hwwadmin/yomi-boot/logger"
 )
 
-// Bind 仅用于框架内固定 SQL 模板，模板里的问号全部为参数占位符。
+// Bind 仅用于固定 SQL 模板，模板中的问号全部为参数占位符。
 func Bind(pool *sql.DB, q string) string {
 	if sqlmeta.Info(pool).Dialect != dialect.Postgres {
 		return q
@@ -50,7 +50,7 @@ func trace(ctx context.Context, pool *sql.DB, start time.Time, q string, n int64
 	elapsed := time.Since(start)
 	threshold := sqlmeta.Info(pool).Slow
 	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
+		if !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, context.Canceled) {
 			logger.Error(ctx, "SQL 执行失败", "sql", q, "rows", n, "elapsed_ms", elapsed.Milliseconds(), "error_type", fmt.Sprintf("%T", err))
 		}
 	} else if threshold > 0 && elapsed > threshold {
@@ -67,37 +67,6 @@ func Exec(ctx context.Context, pool *sql.DB, q string, args ...any) (n int64, er
 	}
 	trace(ctx, pool, start, q, n, err)
 	return n, err
-}
-
-func One(ctx context.Context, pool *sql.DB, q string, dest []any, args ...any) error {
-	start := time.Now()
-	q = Bind(pool, q)
-	err := tx.Exec(ctx, pool).QueryRowContext(ctx, q, args...).Scan(dest...)
-	var n int64
-	if err == nil {
-		n = 1
-	}
-	trace(ctx, pool, start, q, n, err)
-	return err
-}
-
-func Many[T any](ctx context.Context, pool *sql.DB, q string, dest func(*T) []any, args ...any) (out []T, err error) {
-	start := time.Now()
-	q = Bind(pool, q)
-	defer func() { trace(ctx, pool, start, q, int64(len(out)), err) }()
-	rows, err := tx.Exec(ctx, pool).QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var row T
-		if err := rows.Scan(dest(&row)...); err != nil {
-			return nil, err
-		}
-		out = append(out, row)
-	}
-	return out, rows.Err()
 }
 
 func IDs(ctx context.Context, pool *sql.DB, q string, args ...any) ([]int64, error) {
